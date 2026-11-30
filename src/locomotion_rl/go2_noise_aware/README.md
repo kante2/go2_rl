@@ -48,7 +48,7 @@ E_i = A_i² · K_다리(Δ_i, τ_i)          파형 합성 없이 표 보간 (A 
 | 근사 | 접촉력 파형 sin^1.5 (Hunter–Reed), K 표 보간, 두 발 에너지 합 (원본 합성과 세트 dB 중앙값 0.08~0.19 dB 이내) |
 | 확률적 충격음 | 사용하지 않음 (원 DiffImpact 구성: 진동 모드 + 반향만). 넣은 모델과 dB 정확도는 같고 sport mode 외삽은 더 나았음 |
 
-검증 (학습에 안 쓴 실측 녹화 6개(세트 155개, 11/26 녹화 2개 포함) / sport mode 녹화 29개, 시드 3개 앙상블). 학습: 실측 녹화 25개, 세트 639개:
+검증 (학습에 안 쓴 실측 녹화 6개(세트 155개, 11/26 녹화 2개 포함) / sport mode 녹화 29개, 시드 3개 앙상블). 학습: 실측 녹화 24개, 세트 639개:
 
 | 지표 | 값 |
 |---|---|
@@ -187,4 +187,4 @@ python3 -m unittest src.locomotion_rl.go2_noise_aware.tests.test_noise_model   #
 
 ## 모델 출처
 
-`diffimpact_ensemble.pt`는 실로봇 녹음(11/18·11/20·11/26 실측 녹화 31개)으로 학습한 물리 법칙 DiffImpact 모델 3개(`v1126_phys_nostoch_s0~s2`, α = 1, β = 0.2 고정, 확률적 충격음 없음, 배경·모터 소음은 고정 측정값으로 빼서 학습)를 RL용 표로 내보낸 파일입니다. 이전의 1차식 모델(특징 12개 회귀)과 α·β 다리별 학습 모델은 제거했습니다(git 기록에 남아 있음). 이 저장소에는 **모델 파일과 예측 코드만** 올립니다. 학습·내보내기·검증 코드(`src/diffimpact/`의 `train_diffimpact.py`, `export_noise_model.py`, `validate_noise_model.py`, `validate_tracker.py`)와 원본 체크포인트는 로컬에 보관합니다. 위에 적은 일치 검증 수치는 그 로컬 스크립트로 얻은 값입니다.
+`diffimpact_ensemble.pt`는 실로봇 녹음(11/18·11/20·11/26 실측 녹화 30개)으로 학습한 물리 법칙 DiffImpact 모델 3개(`v1126_phys_nostoch_s0~s2`, α = 1, β = 0.2 고정, 확률적 충격음 없음, 배경·모터 소음은 고정 측정값으로 빼서 학습)를 RL용 표로 내보낸 파일입니다. 이전의 1차식 모델(특징 12개 회귀)과 α·β 다리별 학습 모델은 제거했습니다(git 기록에 남아 있음). 이 저장소에는 **모델 파일과 예측 코드만** 올립니다. 학습·내보내기·검증 코드(`src/diffimpact/`의 `train_diffimpact.py`, `export_noise_model.py`, `validate_noise_model.py`, `validate_tracker.py`)와 원본 체크포인트는 로컬에 보관합니다. 위에 적은 일치 검증 수치는 그 로컬 스크립트로 얻은 값입니다.
