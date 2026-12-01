@@ -381,8 +381,12 @@ def run(args):
 
     if config["obstacles"]:
         cfg.scene.entities["navigation_obstacles"] = EntityCfg(spec_fn=obstacles_spec)
+    if args.monitor_port:
+        # Per-foot terrain contact sensors for the go2_gait_monitor web UI.
+        from src.go2_gait_monitor.go2_gait_monitor.mujoco import add_contact_sensors
+        add_contact_sensors(cfg)
     env = None
-    window = noise = None
+    window = noise = monitor = None
     try:
         env = ManagerBasedRlEnv(cfg=cfg, device=device)
         agent_cfg = load_rl_cfg("Unitree-Go2-Flat")
@@ -395,6 +399,13 @@ def run(args):
             runner.load(str(checkpoint), load_cfg={"actor": True}, strict=True, map_location=device)
             policy = runner.get_inference_policy(device=device)
         wrapped.reset()
+        if args.monitor_port:
+            from src.go2_gait_monitor.go2_gait_monitor.mujoco import MujocoMonitor
+            monitor = MujocoMonitor(env, {
+                "model": family or "baseline",
+                "quietness": args.quietness if family == "quietpaw" else None,
+            }, checkpoint, args.monitor_port)
+            print(f"Gait monitor: UDP 127.0.0.1:{args.monitor_port}", flush=True)
         print(f"Loaded {checkpoint}, iter={state.get('iter')}; navigation is initially stopped", flush=True)
         if quietpaw:
             print(f"{family.upper()}: 48 inputs, {condition_text}", flush=True)
@@ -408,6 +419,8 @@ def run(args):
         class TelemetryPolicy:
             def __call__(self, obs):
                 transport.telemetry(env)
+                if monitor is not None:
+                    monitor.publish()
                 if window is not None:
                     window.sync()
                 return policy(obs)
@@ -431,11 +444,15 @@ def run(args):
                     if not args.fast:
                         time.sleep(max(0.0, deadline - time.monotonic()))
             transport.telemetry(env, force=True)
+            if monitor is not None:
+                monitor.publish(force=True)
     finally:
         if window is not None:
             window.close()
         if noise is not None:
             noise.close()
+        if monitor is not None:
+            monitor.close()
         if env is not None:
             env.close()
         transport.close()
@@ -466,6 +483,8 @@ def main():
     parser.add_argument("--real-command-port", type=int,
                         help="Follow the real robot's per-step policy command (R2 command_mirror_ports), "
                              "e.g. 9905 for real+sim recording; falls back to the bridge command when stale")
+    parser.add_argument("--monitor-port", type=int, default=0,
+                        help="Send per-foot contact metrics to go2_gait_monitor (e.g. 9910); 0 disables")
     parser.add_argument("--native", action="store_true",
                         help="Also open a MuJoCo window that follows the robot (needs a host display)")
     parser.add_argument("--steps", type=int, help="Stop after this many policy steps")

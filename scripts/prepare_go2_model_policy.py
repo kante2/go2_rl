@@ -13,7 +13,7 @@ import sys
 
 import torch
 
-from src.go2_autodrive.go2_autodrive.simulation.go2_mujuco_udp_runner import check_policy_shape
+from src.go2_autonomous_driving.go2_autonomous_driving.policy_check import check_policy_shape
 from export_go2_quietpaw_long_policy import check_source_metadata
 
 

@@ -84,9 +84,9 @@ def main():
     pcl_packages = [] if args.system_pcl else ["pcl_msgs", "pcl_conversions"]
     call([
         "colcon", "--log-base", workspace / "log", "build",
-        "--base-paths", *pcl_sources, copy, serial, package, project / "src/go2_autodrive",
+        "--base-paths", *pcl_sources, copy, serial, package,
         "--packages-select", *pcl_packages, "serial", "local_planner",
-        "go2_autonomous_driving", "go2_autodrive", "--executor", "sequential",
+        "go2_autonomous_driving", "--executor", "sequential",
         "--build-base", workspace / "build", "--install-base", workspace / "install",
         "--symlink-install", "--cmake-args", "-DBUILD_TESTING=OFF",
         "-DCMAKE_BUILD_TYPE=Release", f"-DPython3_EXECUTABLE={sys.executable}",

@@ -1,7 +1,7 @@
 # Go2 보행 모니터
 
 MuJoCo의 발별 지면 접촉력, 착지 충격량과 실제/목표 속도를 보는 로컬 웹 UI.
-`baseline`, `quietpaw`, `quietpaw_long`을 자동 식별한다. 모델 선택은 기존 MuJoCo launch에서 한다.
+모델 종류(`baseline`, `quietpaw`, `qpace`)는 시뮬레이션이 PT에서 식별해 보낸다. 모델 선택은 `run_go2_simulation.sh --checkpoint`로 한다.
 실로봇 센서/마이크를 읽는 기능은 포함하지 않는다.
 
 ## 빌드
@@ -10,7 +10,7 @@ MuJoCo의 발별 지면 접촉력, 착지 충격량과 실제/목표 속도를 �
 
 ```bash
 cd /home/kante/go2_rl
-bash scripts/run_go2_docker.sh bash -c 'cd /opt/go2_ros_ws && colcon build --base-paths /workspace/unitree_rl_mjlab/src/go2_autodrive /workspace/unitree_rl_mjlab/src/go2_gait_monitor --packages-select go2_autodrive go2_gait_monitor --symlink-install'
+bash scripts/run_go2_docker.sh bash -c 'cd /opt/go2_ros_ws && colcon build --base-paths /workspace/unitree_rl_mjlab/src/go2_gait_monitor --packages-select go2_gait_monitor --symlink-install'
 ```
 
 ## 실행
@@ -18,11 +18,12 @@ bash scripts/run_go2_docker.sh bash -c 'cd /opt/go2_ros_ws && colcon build --bas
 각 명령은 별도 터미널에서 저장소 루트를 작업 폴더로 실행한다.
 
 ```bash
-# 1. MuJoCo (model 값으로 보행 모델 선택)
-bash scripts/run_go2_docker.sh ros2 launch go2_autodrive mujoco.launch.py model:=quietpaw_long
+# 1. MuJoCo (--checkpoint로 보행 모델 선택, --monitor-port로 측정 송신)
+bash scripts/run_go2_simulation.sh --monitor-port 9910
 
-# 2. 기존 키보드 웨이포인트 제어
-bash scripts/run_go2_docker.sh ros2 run go2_autodrive keyboard_waypoint
+# 2. 기존 내비게이션 + 키보드 웨이포인트 제어 (go2_autonomous_driving README 참고)
+bash scripts/run_go2_docker.sh ros2 launch go2_autonomous_driving simulation.launch.py
+bash scripts/run_go2_docker.sh ros2 run go2_autonomous_driving keyboard_waypoint
 
 # 3. 보행 UI
 bash scripts/run_go2_docker.sh ros2 launch go2_gait_monitor monitor.launch.py
@@ -80,11 +81,11 @@ UI는 시뮬보다 먼저/나중에 시작할 수 있으며 UI 종료는 제어�
 
 ```bash
 # 포트 변경 시 송신기와 수신기를 함께 변경
-bash scripts/run_go2_docker.sh ros2 launch go2_autodrive mujoco.launch.py model:=quietpaw monitor_port:=19910
+bash scripts/run_go2_simulation.sh --monitor-port 19910
 bash scripts/run_go2_docker.sh ros2 launch go2_gait_monitor monitor.launch.py udp_port:=19910 http_port:=8082
 
-# 측정 오버헤드 없이 기존 시뮬만 실행
-bash scripts/run_go2_docker.sh ros2 launch go2_autodrive mujoco.launch.py model:=quietpaw monitor_port:=0
+# 측정 오버헤드 없이 기존 시뮬만 실행 (--monitor-port 생략 = 0)
+bash scripts/run_go2_simulation.sh
 ```
 
 - `go2_gait_monitor/mujoco.py`: 명시적 발별 접촉 센서와 물리 샘플 수집, 독립 UDP 송신.
