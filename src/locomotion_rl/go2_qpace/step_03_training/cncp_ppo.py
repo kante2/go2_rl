@@ -180,9 +180,14 @@ class QuietPawPPO(PPO):
       torch.cat((st.rewards, st.costs), dim=-1), st.values, st.dones, final_values, self.gamma, self.lam
     )
     st.returns.copy_(returns)
-    # 식 (8): 현재 λ로 결합한 뒤 PPO 표준화를 적용한다 (A_r, A_c를 따로 표준화하지 않는다).
+    # 식 (8): 현재 λ로 결합한 뒤 PPO 표준화를 적용한다.
+    # [2026-11-30] A_c 를 A_r 크기로 맞춘 뒤 결합한다: s = std(A_r)/std(A_c) (rollout 전체, 평균은 유지).
+    # 비용(에너지, 착지 스텝에만 튐)의 advantage 가 보상보다 약 380 배 커서, λ = 0.01 만으로도 결합 advantage 의
+    # 94% 가 소음이 되어 보행 보상이 사라졌다. 맞춘 뒤에는 λ = 보행 대비 소음의 상대 가중치 (λ = 1 이면 반반).
+    # 비용·ε·λ 오차(dB)는 그대로라 제약 판정은 바뀌지 않는다.
     multipliers = self.pid.multipliers.clone()
-    combined = (advantages[..., 0] - multipliers * advantages[..., 1]) / (1.0 + multipliers)
+    adv_scale = (advantages[..., 0].std() / advantages[..., 1].std().clamp_min(1e-8)).clamp(max=1.0)
+    combined = (advantages[..., 0] - multipliers * adv_scale * advantages[..., 1]) / (1.0 + multipliers)
     st.advantages.copy_(combined.unsqueeze(-1))
     if not self.normalize_advantage_per_mini_batch:
       st.advantages.sub_(st.advantages.mean()).div_(st.advantages.std(unbiased=False) + 1e-8)
@@ -211,6 +216,7 @@ class QuietPawPPO(PPO):
       "lagrange_multiplier": multipliers.mean().item(),
       "lagrange_multiplier_max": multipliers.max().item(),
       "lambda_cap": cap,
+      "cost_adv_scale": adv_scale.item(),  # A_c 에 곱한 크기 맞춤 계수 std(A_r)/std(A_c)
       "actor_frozen": float(self._actor_frozen()),
     }
 
@@ -277,7 +283,9 @@ class QuietPawPPO(PPO):
       self.optimizer.zero_grad(set_to_none=True)
       loss.backward()
       torch.nn.utils.clip_grad_norm_(self.actor.parameters(), self.max_grad_norm)
-      torch.nn.utils.clip_grad_norm_(self.critic.parameters(), self.max_grad_norm)
+      # reward·cost critic 을 따로 자른다: 함께 자르면 큰 cost 손실 gradient 가 reward critic 갱신까지 줄인다.
+      for head in (self.critic.reward, self.critic.cost):
+        torch.nn.utils.clip_grad_norm_(head.parameters(), self.max_grad_norm)
       self.optimizer.step()
       if not frozen:
         self._clamp_std()

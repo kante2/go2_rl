@@ -8,23 +8,34 @@
 dB 비교 L_robot ≤ L 은 에너지 비교 J_c ≤ ε 와 같다 (로그는 단조 함수).
 """
 
+import math
 from dataclasses import dataclass
 
 import torch
 
 
+# ---- 배경 소음 기준 (2026-11-30) ----
+# 배경 = src/sim_to_real_data/real_sim_1126/STOP_1.0_0.7_0.3_v2_20261126_224632.wav (서 있는 로봇, 모터 켜짐)
+# 의 A-가중 평균 제곱 −63.2 dB re FS² (10 s, 80 ms 창 p5~p95 −63.6 ~ −62.6). 로봇 전원을 끈 OFF 녹음은 −89.9 dB.
+BACKGROUND_MEANSQ_DB = -63.2
+# 소음 모델 E 는 착지 한 번의 0~80 ms 창 평균 제곱 [FS²] 이므로 시간 평균 레벨 = Σ E·0.08 / T.
+# robot_power_db = 10·log10(Σ E / T) 는 시간 평균 레벨보다 10·log10(1/0.08) = 11.0 dB 크다.
+# (11/26 실측 보행 10개로 확인: 모델 예측 시간 평균이 녹음 − 배경과 0.4 ~ 3.3 dB 안에서 맞음.)
+NOISE_MODEL_WINDOW_S = 0.08
+BACKGROUND_POWER_DB = BACKGROUND_MEANSQ_DB - 10.0 * math.log10(NOISE_MODEL_WINDOW_S)  # ≈ −52.2
+
+
 @dataclass
 class NoiseConditionCfg:
-  # 단위: 로봇 전체 착지 소음 파워 [dB re FS²/s, A-가중, 미보정 상대값].
-  # 기본 범위는 측정값 기준이다 (2026-11-27, 소음 모델 go2_noise_aware 8d4270d, 탈락 접촉 포함):
-  # baseline 보행(model_34997, actor 고정, 2048 env, 60 iter)의 로봇 소음 파워 −50.1 dB
-  # (착지 초당 6.1회 + 탈락 접촉 5.0회, 탈락 접촉의 에너지 몫 6%).
-  # 불확실성 반영 비용(uncertainty_k = 1, 상한 3 dB)을 켜면 같은 보행이 −49.3 dB (+0.8 dB, 2026-11-27 측정).
-  # baseline 대비 −8 ~ +5 dB를 학습 범위로, baseline −2.5 dB를 비용 정규화 기준으로 둔다.
-  # 하한: −60 dB 는 측정 하한(약 −62.5 dB)에 가깝고 2026-11-27 학습에서 λ 가 상한에 붙은 채 보행이 무너졌다 → −58.
-  min_db: float = -58.0  # 가장 엄격한 목표 (baseline보다 약 8 dB 조용)
-  max_db: float = -45.0  # 가장 느슨한 목표 (baseline보다 약 5 dB 시끄러움, 빠른 속도용)
-  reference_db: float = -52.5  # 비용 정규화 기준. c_t = E_t / (Δt · 10^(reference_db/10))
+  # 단위: 로봇 전체 착지 소음 파워 [dB re FS²/s, A-가중, 미보정 상대값]. 범위는 배경 소음(BACKGROUND_POWER_DB) 기준이다.
+  # 녹음되는 소리 = 배경 + 로봇. 로봇이 배경 −6 dB 이면 전체는 배경 +1.0 dB, −10 dB 여도 +0.4 dB 라
+  # 그보다 조용한 목표는 들리는 차이가 거의 없다 → 하한 = 배경 −6 dB. (−60 dB 목표는 2026-11-27 학습에서 보행 붕괴.)
+  # 상한: baseline 보행(model_34997, 새 접촉 판정 1 N, 불확실성 반영 k = 1, 2048 env 60 iter, 2026-11-30)이
+  # −49.2 dB = 배경 +3.0 dB (초당 착지 10.4). 빠른 속도 여유를 두어 배경 +7 dB.
+  # 실측 보행(11/26, 0.5 ~ 1.0 m/s)의 같은 단위 값은 −54.4 ~ −50.1 dB (배경 −2 ~ +2 dB).
+  min_db: float = round(BACKGROUND_POWER_DB - 6.0, 1)  # −58.2: 가장 엄격한 목표 (전체 소음 = 배경 +1 dB)
+  max_db: float = round(BACKGROUND_POWER_DB + 7.0, 1)  # −45.2: 가장 느슨한 목표 (빠른 속도용)
+  reference_db: float = round(BACKGROUND_POWER_DB, 1)  # −52.2: 비용 정규화 기준 = 배경. c_t = E_t / (Δt · 10^(reference_db/10))
   target_db: float | None = None  # None: 환경별 균등 배정 (학습), 숫자: 모든 환경 같은 목표 (play·배치)
 
   def __post_init__(self):

@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QPace 소음 예측 (시뮬레이션)</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f6f6f4; --surface-1: #ffffff; --border: #e3e3df;
+  --text-primary: #191919; --text-secondary: #666666; --grid: #ececea; --axis: #b9b9b4;
+  --series-1: #257de0; --series-2: #f47230; --target: #191919; --band: rgba(37,125,224,0.07);
+  --good: #008a17; --serious: #d0402e; --muted: #9c9c9c;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --page: #111111; --surface-1: #191919; --border: #2c2c2c;
+    --text-primary: #efefef; --text-secondary: #9c9c9c; --grid: #262626; --axis: #4a4a4a;
+    --series-1: #338ced; --series-2: #e76624; --target: #efefef; --band: rgba(51,140,237,0.10);
+    --good: #0aac23; --serious: #eb6263; --muted: #6f6f6f;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root { min-height: 100vh; background: var(--page); color: var(--text-primary);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", "Noto Sans KR", sans-serif; padding: 20px 24px 32px; }
+header { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: 16px; }
+h1 { font-size: 18px; font-weight: 600; margin: 0; }
+.sub { color: var(--text-secondary); font-size: 13px; }
+.conn { margin-left: auto; font-size: 13px; color: var(--text-secondary); display: flex; align-items: center; gap: 6px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.conn.on .dot { background: var(--good); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+.tile .label { font-size: 12px; color: var(--text-secondary); }
+.tile .value { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.tile .value small { font-size: 13px; font-weight: 500; color: var(--text-secondary); margin-left: 3px; }
+.tile .note { font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.status { font-weight: 600; }
+.status.ok { color: var(--good); } .status.over { color: var(--serious); }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px 10px; margin-bottom: 16px; position: relative; }
+.card h2 { font-size: 14px; font-weight: 600; margin: 0 0 2px; }
+.card .desc { font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; }
+.legend { display: flex; gap: 16px; font-size: 12px; color: var(--text-secondary); margin-bottom: 6px; flex-wrap: wrap; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { width: 14px; height: 2px; display: inline-block; }
+.sw.dash { background: repeating-linear-gradient(90deg, var(--target) 0 4px, transparent 4px 7px); }
+.sw.band { height: 10px; background: var(--band); border: 1px solid var(--border); }
+canvas { display: block; width: 100%; }
+#level { height: 300px; }
+.facets { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px; }
+.facet { position: relative; }
+.facet .name { font-size: 12px; color: var(--text-secondary); display: flex; justify-content: space-between; }
+.facet canvas { height: 130px; }
+.tip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border);
+  border-radius: 6px; padding: 6px 8px; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.12); display: none;
+  font-variant-numeric: tabular-nums; white-space: nowrap; z-index: 2; }
+footer { font-size: 12px; color: var(--text-secondary); }
+</style>
+</head>
+<body>
+<div class="viz-root">
+  <header>
+    <h1>QPace 소음 예측 · MuJoCo</h1>
+    <span class="sub" id="model">DiffImpact</span>
+    <span class="conn" id="conn"><span class="dot"></span><span id="conntext">시뮬레이션 대기 중</span></span>
+  </header>
+
+  <div class="tiles">
+    <div class="tile"><div class="label" id="l1label">로봇 소음 (최근 2 s)</div>
+      <div class="value" id="l1">–</div><div class="note">목표 <span id="target">–</span> dB · <span id="status" class="status">–</span></div></div>
+    <div class="tile"><div class="label" id="l2label">로봇 소음 (최근 5 s)</div>
+      <div class="value" id="l2">–</div><div class="note" id="l2note">학습 로그 robot_power_db 와 같은 단위</div></div>
+    <div class="tile"><div class="label">착지 빈도 (최근 5 s)</div>
+      <div class="value" id="cps">–</div><div class="note">누적 착지 <span id="total">0</span></div></div>
+    <div class="tile"><div class="label">착지 한 번 평균 (최근 5 s)</div>
+      <div class="value" id="td">–</div><div class="note">접촉 속도 <span id="speed">–</span> m/s</div></div>
+    <div class="tile"><div class="label">모델 불확실성 (최근 5 s)</div>
+      <div class="value" id="sd">–</div><div class="note">데이터 범위 밖 착지 <span id="ood">–</span></div></div>
+    <div class="tile"><div class="label">명령 / 실제 속도</div>
+      <div class="value" id="cmd">–</div><div class="note" id="cmdnote">–</div></div>
+  </div>
+
+  <div class="card">
+    <h2>로봇 소음 [dB]</h2>
+    <div class="desc">10·log10(Σ 착지 에너지 / 구간 길이). 목표 dB, 학습 로그와 같은 단위 (dB re FS², A-가중, 배경 제외)</div>
+    <div class="legend" id="levelLegend"></div>
+    <canvas id="level"></canvas>
+    <div class="tip" id="levelTip"></div>
+  </div>
+
+  <div class="card">
+    <h2>착지별 소음 [dB]</h2>
+    <div class="desc">착지 한 번의 예측 에너지 10·log10(E). 불확실성 반영과 발별 하한을 적용한 값으로, 학습 비용에 들어가는 값과 같습니다.</div>
+    <div class="facets" id="facets"></div>
+  </div>
+
+  <footer>시간축은 시뮬레이션 시각입니다. 최근 30초를 표시합니다. 시뮬레이터를 다시 시작하면 기록도 처음부터 다시 쌓입니다.</footer>
+</div>
+
+<script>
+const LEGS = ["FR", "FL", "RR", "RL"];
+const LEG_NAMES = {FR: "앞 오른발 FR", FL: "앞 왼발 FL", RR: "뒤 오른발 RR", RL: "뒤 왼발 RL"};
+const VIEW_S = 30;
+const css = name => getComputedStyle(document.querySelector(".viz-root")).getPropertyValue(name).trim();
+const fmt = (v, d = 1) => v == null || !isFinite(v) ? "–" : v.toFixed(d);
+let state = null;
+
+function setupCanvas(canvas) {
+  const r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  if (canvas.width !== Math.round(r.width * dpr) || canvas.height !== Math.round(r.height * dpr)) {
+    canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr);
+  }
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, r.width, r.height);
+  return [ctx, r.width, r.height];
+}
+
+function niceTicks(lo, hi, n = 5) {
+  const step0 = (hi - lo) / n, mag = Math.pow(10, Math.floor(Math.log10(step0)));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= step0) || step0;
+  const out = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(+v.toFixed(6));
+  return out;
+}
+
+function axes(ctx, box, x0, x1, y0, y1, yTicks = 5, xLabels = true) {
+  ctx.font = "11px system-ui, sans-serif"; ctx.lineWidth = 1;
+  ctx.fillStyle = css("--text-secondary"); ctx.textBaseline = "middle"; ctx.textAlign = "right";
+  for (const v of niceTicks(y0, y1, yTicks)) {
+    const y = box.y + box.h - (v - y0) / (y1 - y0) * box.h;
+    ctx.strokeStyle = css("--grid"); ctx.beginPath(); ctx.moveTo(box.x, y); ctx.lineTo(box.x + box.w, y); ctx.stroke();
+    ctx.fillText(v.toFixed(0), box.x - 6, y);
+  }
+  ctx.strokeStyle = css("--axis"); ctx.beginPath(); ctx.moveTo(box.x, box.y + box.h); ctx.lineTo(box.x + box.w, box.y + box.h); ctx.stroke();
+  if (!xLabels) return;
+  ctx.textAlign = "center"; ctx.textBaseline = "top";
+  for (const v of niceTicks(x0, x1, 6)) {
+    const x = box.x + (v - x0) / (x1 - x0) * box.w;
+    ctx.fillText(v.toFixed(0) + "s", x, box.y + box.h + 5);
+  }
+}
+
+function levelRange(s) {
+  const m = s.meta;
+  let lo = Math.min(m.min_db, m.target_db) - 2, hi = Math.max(m.max_db, m.target_db) + 2;
+  for (const p of s.levels) for (const v of p.slice(1)) if (v != null) { lo = Math.min(lo, v - 1); hi = Math.max(hi, v + 1); }
+  return [Math.floor(lo), Math.ceil(hi)];
+}
+
+function drawLevel(hoverX) {
+  const s = state, canvas = document.getElementById("level");
+  const [ctx, W, H] = setupCanvas(canvas);
+  const box = {x: 44, y: 8, w: W - 56, h: H - 32};
+  const t1 = Math.max(s.sim_time, VIEW_S), t0 = t1 - VIEW_S;
+  const [y0, y1] = levelRange(s);
+  const X = t => box.x + (t - t0) / (t1 - t0) * box.w, Y = v => box.y + box.h - (v - y0) / (y1 - y0) * box.h;
+  // 학습 목표 범위
+  ctx.fillStyle = css("--band");
+  ctx.fillRect(box.x, Y(s.meta.max_db), box.w, Y(s.meta.min_db) - Y(s.meta.max_db));
+  axes(ctx, box, t0, t1, y0, y1);
+  // 목표선
+  ctx.strokeStyle = css("--target"); ctx.lineWidth = 1.5; ctx.setLineDash([4, 3]);
+  ctx.beginPath(); ctx.moveTo(box.x, Y(s.meta.target_db)); ctx.lineTo(box.x + box.w, Y(s.meta.target_db)); ctx.stroke();
+  ctx.setLineDash([]);
+  const colors = [css("--series-1"), css("--series-2")];
+  s.meta.windows.forEach((w, k) => {
+    ctx.strokeStyle = colors[k % 2]; ctx.lineWidth = 2; ctx.lineJoin = "round"; ctx.beginPath();
+    let pen = false;
+    for (const p of s.levels) {
+      const v = p[k + 1];
+      if (v == null || p[0] < t0) { pen = false; continue; }
+      pen ? ctx.lineTo(X(p[0]), Y(v)) : ctx.moveTo(X(p[0]), Y(v)); pen = true;
+    }
+    ctx.stroke();
+  });
+  // 끝점 직접 라벨
+  const last = s.levels[s.levels.length - 1];
+  if (last) {
+    ctx.font = "11px system-ui, sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    s.meta.windows.forEach((w, k) => {
+      const v = last[k + 1]; if (v == null) return;
+      ctx.fillStyle = colors[k % 2]; ctx.beginPath(); ctx.arc(X(last[0]), Y(v), 4, 0, 7); ctx.fill();
+      ctx.strokeStyle = css("--surface-1"); ctx.lineWidth = 2; ctx.stroke();
+    });
+  }
+  // hover crosshair + tooltip
+  const tip = document.getElementById("levelTip");
+  if (hoverX == null || !s.levels.length || hoverX < box.x || hoverX > box.x + box.w) { tip.style.display = "none"; return; }
+  const t = t0 + (hoverX - box.x) / box.w * (t1 - t0);
+  let best = s.levels[0];
+  for (const p of s.levels) if (Math.abs(p[0] - t) < Math.abs(best[0] - t)) best = p;
+  ctx.strokeStyle = css("--axis"); ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(X(best[0]), box.y); ctx.lineTo(X(best[0]), box.y + box.h); ctx.stroke();
+  let html = `<b>t = ${best[0].toFixed(2)} s</b>`;
+  s.meta.windows.forEach((w, k) => {
+    const v = best[k + 1];
+    html += `<br><span style="display:inline-block;width:10px;height:2px;background:${colors[k % 2]};vertical-align:middle;margin-right:5px"></span>최근 ${w} s: ${fmt(v)} dB`;
+    if (v != null) { ctx.fillStyle = colors[k % 2]; ctx.beginPath(); ctx.arc(X(best[0]), Y(v), 4, 0, 7); ctx.fill(); }
+  });
+  html += `<br>목표: ${s.meta.target_db} dB`;
+  tip.innerHTML = html; tip.style.display = "block";
+  const cardBox = canvas.getBoundingClientRect(), card = canvas.parentElement.getBoundingClientRect();
+  const left = cardBox.left - card.left + X(best[0]) + 12;
+  tip.style.left = Math.min(left, card.width - tip.offsetWidth - 8) + "px";
+  tip.style.top = (cardBox.top - card.top + 12) + "px";
+}
+
+const facetHover = {};
+function buildFacets() {
+  const root = document.getElementById("facets");
+  root.innerHTML = LEGS.map(leg => `<div class="facet" id="f_${leg}"><div class="name"><span>${LEG_NAMES[leg]}</span><span id="fm_${leg}">–</span></div><canvas id="fc_${leg}"></canvas><div class="tip" id="ft_${leg}"></div></div>`).join("");
+  for (const leg of LEGS) {
+    const c = document.getElementById("fc_" + leg);
+    c.addEventListener("mousemove", e => { facetHover[leg] = [e.offsetX, e.offsetY]; if (state) drawFacet(leg); });
+    c.addEventListener("mouseleave", () => { facetHover[leg] = null; if (state) drawFacet(leg); });
+  }
+}
+
+function facetRange(s) {
+  let lo = Infinity, hi = -Infinity;
+  for (const p of s.touchdowns) if (isFinite(p[2])) { lo = Math.min(lo, p[2]); hi = Math.max(hi, p[2]); }
+  if (!isFinite(lo)) return [-75, -55];
+  return [Math.floor(lo - 1), Math.ceil(hi + 1)];
+}
+
+function drawFacet(leg) {
+  const s = state, canvas = document.getElementById("fc_" + leg);
+  const [ctx, W, H] = setupCanvas(canvas);
+  const box = {x: 36, y: 6, w: W - 44, h: H - 26};
+  const t1 = Math.max(s.sim_time, VIEW_S), t0 = t1 - VIEW_S;
+  const [y0, y1] = facetRange(s);
+  const X = t => box.x + (t - t0) / (t1 - t0) * box.w, Y = v => box.y + box.h - (v - y0) / (y1 - y0) * box.h;
+  axes(ctx, box, t0, t1, y0, y1, 3);
+  const pts = s.touchdowns.filter(p => p[1] === leg && p[0] >= t0 && isFinite(p[2]));
+  const color = css("--series-1"), ring = css("--surface-1");
+  for (const p of pts) {
+    ctx.fillStyle = color; ctx.beginPath(); ctx.arc(X(p[0]), Y(p[2]), 4, 0, 7); ctx.fill();
+    ctx.strokeStyle = ring; ctx.lineWidth = 2; ctx.stroke();
+  }
+  const recent = pts.filter(p => p[0] > s.sim_time - 5);
+  document.getElementById("fm_" + leg).textContent = recent.length
+    ? `최근 5 s 평균 ${(recent.reduce((a, p) => a + p[2], 0) / recent.length).toFixed(1)} dB · ${recent.length}회` : "최근 5 s 착지 없음";
+  const tip = document.getElementById("ft_" + leg), h = facetHover[leg];
+  if (!h || !pts.length) { tip.style.display = "none"; return; }
+  let best = null, bd = 18 * 18;
+  for (const p of pts) { const d = (X(p[0]) - h[0]) ** 2 + (Y(p[2]) - h[1]) ** 2; if (d < bd) { bd = d; best = p; } }
+  if (!best) { tip.style.display = "none"; return; }
+  ctx.strokeStyle = css("--text-primary"); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(X(best[0]), Y(best[2]), 6, 0, 7); ctx.stroke();
+  tip.innerHTML = `<b>${leg}</b> t = ${best[0].toFixed(2)} s<br>${best[2].toFixed(1)} dB · 앙상블 σ ${best[3].toFixed(2)} dB`;
+  tip.style.display = "block";
+  const fw = canvas.parentElement.getBoundingClientRect().width;
+  tip.style.left = Math.min(X(best[0]) + 10, fw - tip.offsetWidth - 4) + "px";
+  tip.style.top = (canvas.offsetTop + Math.max(0, Y(best[2]) - 40)) + "px";
+}
+
+function renderTiles() {
+  const s = state, m = s.meta, last = s.levels[s.levels.length - 1] || [];
+  document.getElementById("model").textContent = `${m.model} · 학습 범위 ${m.min_db}..${m.max_db} dB`;
+  const conn = document.getElementById("conn");
+  conn.classList.toggle("on", s.connected);
+  document.getElementById("conntext").textContent = s.connected ? `수신 중 · t = ${s.sim_time.toFixed(1)} s` : "시뮬레이션 대기 중 (--state-port 9881)";
+  document.getElementById("l1label").textContent = `로봇 소음 (최근 ${m.windows[0]} s)`;
+  if (m.windows[1] != null) document.getElementById("l2label").textContent = `로봇 소음 (최근 ${m.windows[1]} s)`;
+  const v1 = last[1], v2 = last[2];
+  document.getElementById("l1").innerHTML = `${fmt(v1)}<small>dB</small>`;
+  document.getElementById("l2").innerHTML = `${fmt(v2)}<small>dB</small>`;
+  document.getElementById("target").textContent = m.target_db;
+  const st = document.getElementById("status");
+  const ref = v2 ?? v1;
+  if (ref == null) { st.textContent = "착지 없음"; st.className = "status"; }
+  else {
+    const d = ref - m.target_db;
+    st.textContent = d <= 0 ? `✓ 목표 이하 (${d.toFixed(1)} dB)` : `▲ 목표 초과 (+${d.toFixed(1)} dB)`;
+    st.className = "status " + (d <= 0 ? "ok" : "over");
+  }
+  const k = s.stats;
+  document.getElementById("cps").innerHTML = `${fmt(k.contacts_per_s)}<small>회/s</small>`;
+  document.getElementById("total").textContent = s.total_touchdowns;
+  document.getElementById("td").innerHTML = `${fmt(k.mean_td_db)}<small>dB</small>`;
+  document.getElementById("speed").textContent = fmt(k.contact_speed, 2);
+  document.getElementById("sd").innerHTML = `σ ${fmt(k.mean_std_db, 2)}<small>dB</small>`;
+  document.getElementById("ood").textContent = k.ood_frac == null ? "–" : (k.ood_frac * 100).toFixed(0) + "%";
+  const c = s.command;
+  document.getElementById("cmd").innerHTML = `${fmt(c[0], 2)}<small>m/s</small>`;
+  document.getElementById("cmdnote").textContent = `vy ${fmt(c[1], 2)} · wz ${fmt(c[2], 2)} · 실제 ${fmt(s.base_speed, 2)} m/s`;
+  const colors = ["--series-1", "--series-2"];
+  document.getElementById("levelLegend").innerHTML =
+    m.windows.map((w, i) => `<span><i class="sw" style="background:var(${colors[i % 2]})"></i>최근 ${w} s 평균</span>`).join("")
+    + `<span><i class="sw dash"></i>목표 ${m.target_db} dB</span><span><i class="sw band"></i>학습 목표 범위</span>`;
+}
+
+let levelHover = null;
+document.getElementById("level").addEventListener("mousemove", e => { levelHover = e.offsetX; if (state) drawLevel(levelHover); });
+document.getElementById("level").addEventListener("mouseleave", () => { levelHover = null; if (state) drawLevel(null); });
+
+function render() {
+  if (!state) return;
+  renderTiles(); drawLevel(levelHover); LEGS.forEach(drawFacet);
+}
+
+async function poll() {
+  try {
+    const r = await fetch("/data", {cache: "no-store"});
+    state = await r.json();
+    render();
+  } catch (e) {
+    document.getElementById("conn").classList.remove("on");
+    document.getElementById("conntext").textContent = "UI 서버 연결 끊김";
+  }
+  setTimeout(poll, 250);
+}
+buildFacets();
+window.addEventListener("resize", render);
+poll();
+</script>
+</body>
+</html>

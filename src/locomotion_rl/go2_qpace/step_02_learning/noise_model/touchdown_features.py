@@ -1,4 +1,4 @@
-"""[go2_noise_aware 0044f61에서 복사, go2_qpace 수정: 착지 판정] MuJoCo 물리 substep 상태 → DiffImpact 입력 특징 (실로봇 학습 데이터와 같은 정의).
+"""[go2_noise_aware 8d4270d에서 복사, go2_qpace 수정: 하한·불확실성·조기 확정] MuJoCo 물리 substep 상태 → DiffImpact 입력 특징 (실로봇 학습 데이터와 같은 정의).
 
 학습 데이터(src/diffimpact/extract_touchdowns.py, make_pairs.py, train_diffimpact.load_pairs)의 정의를
 MuJoCo 에서 그대로 재현한다. 물리 dt 5 ms (200 Hz) 를 가정한다 — 실로봇 데이터도 200 Hz 로 줄여 학습했다.
@@ -19,8 +19,8 @@ MuJoCo 에서 그대로 재현한다. 물리 dt 5 ms (200 Hz) 를 가정한다 �
 
 착지 전 10 ms 평균: 학습은 200 Hz 값을 1 kHz 로 보간해 -1~-10 ms 10점 평균 → 200 Hz 샘플
 (착지 substep, -5 ms, -10 ms) 에 가중치 (0.2, 0.5, 0.3). 충격량도 같은 보간의 0~20 ms 21점 합 →
-(0, 5, 10, 15, 20 ms) 에 (3, 5, 5, 5, 3) ms. [go2_qpace] 착지 판정은 extract_touchdowns.py 와 같게 하고,
-입각기 40 ms 조건 때문에 착지 후 35 ms 에 확정한다 (TouchdownFeatureTracker 설명).
+(0, 5, 10, 15, 20 ms) 에 (3, 5, 5, 5, 3) ms. 따라서 착지 특징은 착지 후 4 substep (20 ms) 에 확정된다.
+착지 판정은 go2_noise_aware 와 같다: MuJoCo 접촉력 > 1 N 으로 바뀐 substep (TouchdownFeatureTracker 설명).
 """
 
 import torch
@@ -38,10 +38,7 @@ LEG_DIAG = (0, 1, 1, 0)
 HIP_OFFSET = ((0.1934, -0.0465, 0.0), (0.1934, 0.0465, 0.0), (-0.1934, -0.0465, 0.0), (-0.1934, 0.0465, 0.0))
 THIGH_Y = (-0.0955, 0.0955, -0.0955, 0.0955)
 LINK = 0.213  # thigh, calf 길이 [m]
-# 착지 판정 (src/diffimpact/extract_touchdowns.py 와 같은 값; 시뮬 녹화의 다리별 공중값 SIM_AIR, Unitree 순서)
-SIM_AIR_N = (8.0, 10.0, 12.0, 9.0)  # [N]
-ON_DELTA, OFF_DELTA, RISE_DELTA = 10.0, 4.0, 2.0  # [N]
-MIN_SWING, MIN_STANCE = 0.06, 0.04  # [s]
+CONTACT_THRESHOLD_N = 1.0  # 접지 판정 접촉력 [N] (go2_noise_aware 와 같음)
 
 
 def unitree_joint_order(joint_names: list[str]) -> list[int]:
@@ -123,44 +120,26 @@ def torque_grf_z(q, tau, quat_wxyz):
 class TouchdownFeatureTracker:
   """환경 B 개 × 발 4 개의 착지를 substep 마다 추적해, 확정된 착지의 특징을 내놓는다.
 
-  [go2_qpace 수정] 착지 판정을 소음 모델 학습 데이터(src/diffimpact/extract_touchdowns.py detect_leg,
-  시뮬 녹화 기준)와 같게 한다. 다리별 공중값 air [N] 에 대해
-    on  = air + on_delta    이 힘을 넘으면 접지 (교차 시점 c)
-    off = air + off_delta   이 힘 아래면 공중 (on/off 히스테리시스)
-    유각기: c 직전에 off 아래였던 구간 길이 ≥ min_swing (마지막으로 on 위였던 뒤부터)
-    입각기: 착지 시각 j 부터 off 아래로 처음 내려가는 시각까지 ≥ min_stance
-    착지 시각 j: c 에서 거슬러 올라가 힘이 air + rise_delta 를 넘기 시작한 첫 substep
-               (단, 마지막 유각기 샘플보다 앞서지 않음)
-  특징(착지 전 속도·자세·명령·몸통 vz·충격량)은 j 기준으로 계산한다. 입각기 조건을 확인해야 하므로
-  착지는 j 뒤 (min_stance − 1 substep) = 35 ms 에 확정된다 (원본은 20 ms).
-  reset 직후 이미 닿아 있는 발은 유각기가 없으므로 착지로 세지 않는다 (학습 데이터와 같음).
+  착지 판정은 go2_noise_aware 와 같다: 접촉력 > contact_threshold (기본 1 N) 이면 접지,
+  공중 → 접지로 바뀐 substep 이 착지다. 착지 후 4 substep (20 ms, 충격량 창) 에 확정한다.
+  유각기·입각기 조건이 없으므로 짧은 접촉(두드리기)도 모두 착지로 센다. reset 직후 첫 접촉도 착지다.
 
-  [go2_qpace] 탈락 접촉: on 을 넘었지만 위 규칙에서 빠진 접촉 (유각기 < min_swing, 또는 입각기 < min_stance).
-  학습 데이터에서는 버렸지만, RL 에서 버리면 "발을 빠르게 두드리기"로 소음 비용을 0 으로 만들 수 있다
-  (2026-11-27 확인: 접촉의 89% 가 탈락). 탈락한 substep 에 rejected (B, 4) 와 그 접촉의 특징 rejected_feats
-  (착지 시각 j 기준, 후보가 없으면 그 substep 기준)를 내놓는다. 세트 묶음(is_second, Δ)에는 넣지 않는다.
+  [go2_qpace] 확정 전에 같은 발이 다시 착지하면 (20 ms 안에 떴다가 다시 닿음) 진행 중인 착지를
+  그 substep 에 바로 확정한다 (충격량은 그때까지만). noise_aware 는 이 착지를 덮어써 잃어버리므로,
+  아주 빠르게 두드리면 소음이 0 이 되는 틈이 생긴다.
 
   사용: 매 물리 substep 후 sample(...) 호출 → 반환된 ready 마스크 (B, 4) 의 착지가 이번 substep 에 확정.
-  확정된 착지의 특징은 features (B, 4, F), 세트 안 시각은 offset (B, 4) [s].
+  확정된 착지의 특징은 feats (B, 4, F), 세트 안 시각은 offset (B, 4) [s] (다음 확정까지 유지).
   """
 
   def __init__(self, num_envs: int, feature_names: list[str], device: str,
-               air: tuple[float, ...] = SIM_AIR_N, on_delta: float = ON_DELTA, off_delta: float = OFF_DELTA,
-               rise_delta: float = RISE_DELTA, min_swing: float = MIN_SWING, min_stance: float = MIN_STANCE,
-               physics_dt: float = PHYSICS_DT, body_vz_source: str = "kinematic"):
+               contact_threshold: float = CONTACT_THRESHOLD_N, physics_dt: float = PHYSICS_DT,
+               body_vz_source: str = "kinematic"):
     if body_vz_source not in ("kinematic", "true"):
       raise ValueError("body_vz_source must be 'kinematic' or 'true'.")
     self.body_vz_source = body_vz_source
     if abs(physics_dt - PHYSICS_DT) > 1e-9:
       raise ValueError("TouchdownFeatureTracker assumes a 5 ms physics step (training data rate).")
-    if not rise_delta < off_delta < on_delta:
-      raise ValueError("Require rise_delta < off_delta < on_delta.")
-    if len(air) != 4:
-      raise ValueError("air needs one value per leg (FR, FL, RR, RL).")
-    self.stance_steps = int(round(min_stance / PHYSICS_DT))
-    if self.stance_steps < 5:
-      raise ValueError("min_stance must cover the 20 ms impulse window (>= 25 ms).")
-    self.min_swing = min_swing
     self.names = list(feature_names)
     self.idx = {n: i for i, n in enumerate(self.names)}
     unknown = set(self.names) - {
@@ -169,33 +148,23 @@ class TouchdownFeatureTracker:
     }
     if unknown:
       raise ValueError(f"Unsupported features: {sorted(unknown)}")
+    self.threshold = float(contact_threshold)
     self.device = device
-    a = torch.tensor(air, dtype=torch.float32, device=device)
-    self.on, self.off, self.rise = a + on_delta, a + off_delta, a + rise_delta
     B, F = num_envs, len(self.names)
     z = lambda *s: torch.zeros(*s, device=device)  # noqa: E731
-    bz = lambda: torch.zeros(B, 4, dtype=torch.bool, device=device)  # noqa: E731
     self.time = z(B)  # 환경별 경과 시간 [s]
-    self.stance = bz()  # 히스테리시스 접지 상태 (on 위로 들어가고 off 아래로 나옴)
-    self.above_on, self.above_rise = bz(), bz()  # 직전 substep 의 on/rise 초과 여부
-    self.below_first = torch.full((B, 4), float("inf"), device=device)  # 유각기 off 아래 첫/마지막 시각
-    self.below_last = torch.full((B, 4), float("-inf"), device=device)
+    self.in_contact = torch.zeros(B, 4, dtype=torch.bool, device=device)
     self.hist_vel = z(3, B, 4, 3)  # 최근 3 substep 의 몸 기준 발 속도 (가장 최근이 [-1])
     self.hist_body_vz = z(3, B, 2)  # 대각 쌍별 몸통 vz 추정 (입각 발 없으면 직전 값 유지)
     self.hist_fz = z(3, B, 4)
-    # 착지 후보 (j 에서 시작): k = j 이후 substep 수 (-1 = 없음), valid = on 교차·유각기 조건 통과
-    self.cand_k = torch.full((B, 4), -1, dtype=torch.long, device=device)
-    self.cand_valid = bz()
-    self.cand_t = z(B, 4)
-    self.cand_feats = z(B, 4, F)
-    self.cand_fz_pre = z(B, 4)
-    self.cand_impulse = z(B, 4)
+    self.pending = torch.full((B, 4), -1, dtype=torch.long, device=device)  # 착지 후 지난 substep, -1 = 없음
+    self.cand_feats = z(B, 4, F)  # 진행 중인 착지의 특징
+    self.cand_offset = z(B, 4)
     self.feats = z(B, 4, F)  # 확정된 착지의 특징
     self.offset = z(B, 4)
-    self.rejected = bz()  # 이번 substep 에 탈락한 접촉
-    self.rejected_feats = z(B, 4, F)
-    self.seen_air = bz()  # reset 뒤 한 번이라도 off 아래로 떴는지 (reset 직후 이미 닿은 발은 탈락 접촉도 아님)
-    self.last_td = torch.full((B, 4), -1e9, device=device)  # 발별 마지막 (확정) 착지 시각
+    self.fz_pre = z(B, 4)
+    self.impulse = z(B, 4)
+    self.last_td = torch.full((B, 4), -1e9, device=device)  # 발별 마지막 착지 시각
     self.set_start = torch.full((B, 4), -1e9, device=device)  # 발별 소속 세트의 첫 착지 시각
     self.body_hold = z(B, 2)
     self._pw = torch.tensor(PRE_WEIGHTS, device=device)
@@ -203,11 +172,8 @@ class TouchdownFeatureTracker:
     self._other = torch.tensor([1 - d for d in LEG_DIAG], device=device)
 
   def reset(self, env_ids):
-    for buf in (self.stance, self.above_on, self.above_rise, self.cand_valid, self.rejected, self.seen_air):
-      buf[env_ids] = False
-    self.below_first[env_ids] = float("inf")
-    self.below_last[env_ids] = float("-inf")
-    self.cand_k[env_ids] = -1
+    self.in_contact[env_ids] = False
+    self.pending[env_ids] = -1
     self.hist_vel[:, env_ids] = 0
     self.hist_body_vz[:, env_ids] = 0
     self.body_hold[env_ids] = 0
@@ -223,7 +189,7 @@ class TouchdownFeatureTracker:
 
     foot_vel_rel_w (B, 4, 3): site_lin_vel_w − root_link_lin_vel_w (월드)         [m/s]
     foot_pos_b     (B, 4, 3): 몸체 좌표 발 site 위치 (root_link 기준)             [m]
-    contact_force  (B, 4):    발 접촉력 크기 (착지·입각 판정용)                    [N]
+    contact_force  (B, 4):    발 접촉력 크기 (MuJoCo 접촉 센서, 공중 0)            [N]
     joint_pos      (B, 12):   관절 각 (hip, thigh, calf) × 4                      [rad]
     joint_torque   (B, 12):   관절 토크 (액추에이터 출력)                          [N·m]
     base_quat_w    (B, 4):    몸통 자세 쿼터니언 wxyz
@@ -232,12 +198,7 @@ class TouchdownFeatureTracker:
     반환: ready (B, 4) bool — 이번 substep 에 특징이 확정된 착지.
     """
     self.time += PHYSICS_DT
-    t = self.time[:, None].expand(-1, 4)
-    f = contact_force.float()
-    above_on, above_rise, below_off = f > self.on, f > self.rise, f < self.off
-    crossing = above_on & ~self.above_on & ~self.stance
-    stance = (self.stance | above_on) & ~below_off
-
+    contact = contact_force > self.threshold
     foot_fz = torque_grf_z(joint_pos, joint_torque, base_quat_w)
     if self.body_vz_source == "true":
       body = base_vz_w.float()[:, None].expand(-1, 2)
@@ -245,7 +206,7 @@ class TouchdownFeatureTracker:
       vz = foot_vel_rel_w[..., 2].float()
       cols = []
       for k, (a, b) in enumerate(DIAG_LEGS):
-        st = stance[:, [a, b]].float()
+        st = contact[:, [a, b]].float()
         n = st.sum(-1)
         est = -(vz[:, [a, b]] * st).sum(-1) / n.clamp_min(1)
         cols.append(torch.where(n > 0, est, self.body_hold[:, k]))
@@ -254,108 +215,62 @@ class TouchdownFeatureTracker:
     self.hist_vel = torch.cat([self.hist_vel[1:], foot_vel_rel_w[None].float()])
     self.hist_body_vz = torch.cat([self.hist_body_vz[1:], body[None]])
     self.hist_fz = torch.cat([self.hist_fz[1:], foot_fz[None]])
+    touchdown = contact & ~self.in_contact
+    self.in_contact = contact
 
-    # 1) 진행 중인 후보: k 증가, 충격량 누적 (k = 0..4, 20 ms), k = 4 에서 충격량 특징 확정
-    active = self.cand_k >= 0
-    k = torch.where(active, self.cand_k + 1, self.cand_k)
-    w = self._iw[k.clamp(0, 4)]
-    self.cand_impulse += torch.where(active & (k <= 4), w * (foot_fz - self.cand_fz_pre), torch.zeros_like(foot_fz))
-    if "log_grf_impulse20" in self.idx:
+    # 진행 중인 착지: 충격량 누적 (착지 substep 이 k=0, 20 ms 뒤 k=4 에서 확정)
+    active = self.pending >= 0
+    k = self.pending.clamp(0, 4)
+    w = self._iw[k]
+    self.impulse += torch.where(active, w * (foot_fz - self.fz_pre), torch.zeros_like(foot_fz))
+    # 정상 확정 (20 ms) 또는 확정 전 재착지로 조기 확정
+    ready = active & ((self.pending == 4) | touchdown)
+    if "log_grf_impulse20" in self.idx:  # GPU→CPU 동기화를 피하려고 조건 분기 없이 항상 계산
       k_imp = self.idx["log_grf_impulse20"]
-      done = active & (k == 4)
-      self.cand_feats[..., k_imp] = torch.where(done, torch.log(self.cand_impulse.clamp_min(MIN_IMPULSE)),
+      self.cand_feats[..., k_imp] = torch.where(ready, torch.log(self.impulse.clamp_min(MIN_IMPULSE)),
                                                 self.cand_feats[..., k_imp])
-    # 취소: 교차 전에 rise 아래로 떨어짐 / 교차 후 입각기가 min_stance 보다 짧음
-    short_stance = active & self.cand_valid & below_off & (k < self.stance_steps)
-    cancel = (active & ~self.cand_valid & ~above_rise) | short_stance
-    k = torch.where(cancel, torch.full_like(k, -1), k)
-    valid = self.cand_valid & ~cancel
-    # 탈락 접촉 ①: on 을 넘었으나 입각기가 짧음 → 그 후보(j 기준)의 특징 (아래 새 후보가 덮기 전에 복사)
-    rejected = short_stance
-    rejected_feats = torch.where(short_stance[..., None], self.cand_feats, self.rejected_feats)
+    self.feats = torch.where(ready[..., None], self.cand_feats, self.feats)
+    self.offset = torch.where(ready, self.cand_offset, self.offset)
+    self.pending = torch.where(ready, torch.full_like(self.pending, -1),
+                               torch.where(active, self.pending + 1, self.pending))
 
-    # 2) 유각기 기록: off 아래 샘플의 첫/마지막 시각 (마지막으로 on 위였던 뒤부터)
-    self.below_first = torch.where(below_off & torch.isinf(self.below_first), t, self.below_first)
-    self.below_last = torch.where(below_off, t, self.below_last)
-
-    # 3) 새 후보 (착지 시각 j 후보): 접지 중이 아니고 rise 위인데, 이번에 rise 를 넘었거나 아직 off 아래
-    #    (j 는 마지막 유각기 샘플보다 앞서지 않으므로 off 아래인 동안은 계속 앞으로 옮긴다)
-    start = ~self.stance & above_rise & (~self.above_rise | below_off) & ~valid
-    self._start(start, foot_pos_b, command)
-    k = torch.where(start, torch.zeros_like(k), k)
-
-    # 4) on 교차: 후보가 있고 유각기 조건을 만족하면 유효, 아니면 버림
-    swing_ok = (self.below_last - self.below_first) >= self.min_swing - 1e-9
-    has = k >= 0
-    validate = crossing & has & swing_ok
-    # 탈락 접촉 ②: on 교차인데 유각기가 짧거나 후보가 없음 → 후보(j) 특징, 후보가 없으면 이 substep 기준 특징
-    self.seen_air |= below_off
-    short_swing = crossing & ~validate & self.seen_air
-    feats_now = torch.where(has[..., None], self.cand_feats, self._pre_feats(foot_pos_b, command))
-    rejected_feats = torch.where(short_swing[..., None], feats_now, rejected_feats)
-    rejected = rejected | short_swing
-    k = torch.where(crossing & ~validate, torch.full_like(k, -1), k)
-    valid = (valid & ~start) | validate
-    # on 위인 샘플이 나오면 유각기 기록을 지운다 (다음 유각기는 그 뒤부터)
-    self.below_first = torch.where(above_on, torch.full_like(t, float("inf")), self.below_first)
-    self.below_last = torch.where(above_on, torch.full_like(t, float("-inf")), self.below_last)
-
-    # 5) 확정: 유효 후보가 j 뒤 (stance_steps − 1) substep 까지 off 위를 유지
-    ready = valid & (k >= self.stance_steps - 1)
-    self._confirm(ready)
-    self.cand_k = torch.where(ready, torch.full_like(k, -1), k)
-    self.cand_valid = valid & ~ready
-    self.stance, self.above_on, self.above_rise = stance, above_on, above_rise
-    self.rejected, self.rejected_feats = rejected, rejected_feats
+    self._start(touchdown, foot_pos_b, command)  # 착지가 없으면 torch.where 로 아무것도 바뀌지 않음
     return ready
 
-  def _pre_feats(self, foot_pos_b, command):
-    """이 substep 을 착지 시각으로 볼 때의 특징 (B, 4, F). 충격량·is_second 는 0 (물리 법칙 모델은 쓰지 않음)."""
+  def _start(self, td, foot_pos_b, command):
     pw = self._pw
     vel_pre = (pw[:, None, None, None] * self.hist_vel).sum(0)  # (B, 4, 3)
     body_diag = (pw[:, None, None] * self.hist_body_vz).sum(0)  # (B, 2)
     body_pre = body_diag[:, self._other]  # (B, 4): 착지하는 발의 반대 대각 쌍 추정
-    vals = {
-      "foot_vx_pre": vel_pre[..., 0], "foot_vy_pre": vel_pre[..., 1], "foot_vz_pre": vel_pre[..., 2],
-      "foot_x": foot_pos_b[..., 0], "foot_y": foot_pos_b[..., 1], "foot_z": foot_pos_b[..., 2],
-      "cmd_vx": command[:, None, 0].expand(-1, 4), "cmd_vy": command[:, None, 1].expand(-1, 4),
-      "cmd_wz": command[:, None, 2].expand(-1, 4), "body_vz_pre": body_pre,
-    }
-    out = torch.zeros_like(self.cand_feats)
-    for name, v in vals.items():
-      if name in self.idx:
-        out[..., self.idx[name]] = v.float()
-    return out
-
-  def _start(self, td, foot_pos_b, command):
-    """착지 시각 j 후보의 특징을 기록한다 (확정 전)."""
-    pw = self._pw
-    fz_pre = (pw[:, None, None] * self.hist_fz).sum(0)  # 착지 전 접촉력 기준 (속도와 같은 가중치)
-    fresh = self._pre_feats(foot_pos_b, command)
-    keep = [i for n, i in self.idx.items() if n not in ("log_grf_impulse20", "is_second")]
-    for i in keep:
-      self.cand_feats[..., i] = torch.where(td, fresh[..., i], self.cand_feats[..., i])
-    self.cand_fz_pre = torch.where(td, fz_pre, self.cand_fz_pre)
-    # j substep 의 충격량 기여 (k = 0)
-    self.cand_impulse = torch.where(td, IMPULSE_WEIGHTS_S[0] * (self.hist_fz[-1] - fz_pre), self.cand_impulse)
-    self.cand_t = torch.where(td, self.time[:, None].expand(-1, 4), self.cand_t)
-
-  def _confirm(self, ready):
-    """확정된 착지: 착지 시각 j 로 대각 묶음(is_second, Δ)을 정하고 특징을 내보낸다."""
-    t = self.cand_t
+    # 착지 전 접촉력 기준: 학습과 같은 착지 전 -1~-10 ms 보간 평균 (속도와 같은 가중치)
+    fz_pre = (pw[:, None, None] * self.hist_fz).sum(0)
+    t = self.time[:, None].expand(-1, 4)
     partner_t = self.last_td[:, DIAGONAL]
     partner_set = self.set_start[:, DIAGONAL]
     # 짝 발이 이 착지보다 80 ms 안쪽 앞에 세트를 시작했으면 같은 세트의 두 번째 발
     joins = (t - partner_set < GROUP_WINDOW - 1e-9) & (partner_t <= t)
     start = torch.where(joins, partner_set, t)
     second = joins & (partner_t < t - 1e-9)
-    feats = self.cand_feats.clone()
-    if "is_second" in self.idx:
-      feats[..., self.idx["is_second"]] = second.float()
-    self.feats = torch.where(ready[..., None], feats, self.feats)
-    self.offset = torch.where(ready, t - start, self.offset)
-    self.last_td = torch.where(ready, t, self.last_td)
-    self.set_start = torch.where(ready, start, self.set_start)
+
+    vals = {
+      "foot_vx_pre": vel_pre[..., 0], "foot_vy_pre": vel_pre[..., 1], "foot_vz_pre": vel_pre[..., 2],
+      "foot_x": foot_pos_b[..., 0], "foot_y": foot_pos_b[..., 1], "foot_z": foot_pos_b[..., 2],
+      "cmd_vx": command[:, None, 0].expand(-1, 4), "cmd_vy": command[:, None, 1].expand(-1, 4),
+      "cmd_wz": command[:, None, 2].expand(-1, 4),
+      "body_vz_pre": body_pre, "is_second": second.float(),
+    }
+    for name, v in vals.items():
+      if name in self.idx:
+        f = self.cand_feats[..., self.idx[name]]
+        self.cand_feats[..., self.idx[name]] = torch.where(td, v.float(), f)
+    self.fz_pre = torch.where(td, fz_pre, self.fz_pre)
+    self.impulse = torch.where(td, torch.zeros_like(self.impulse), self.impulse)
+    # 착지 substep 의 충격량 기여 (k=0)
+    self.impulse += torch.where(td, IMPULSE_WEIGHTS_S[0] * (self.hist_fz[-1] - fz_pre), torch.zeros_like(fz_pre))
+    self.pending = torch.where(td, torch.ones_like(self.pending), self.pending)
+    self.cand_offset = torch.where(td, t - start, self.cand_offset)
+    self.last_td = torch.where(td, t, self.last_td)
+    self.set_start = torch.where(td, start, self.set_start)
 
 
 class DiffImpactStepNoise:
@@ -365,8 +280,8 @@ class DiffImpactStepNoise:
   스텝 소음 = 이번 정책 스텝에 확정된 착지들의 A-가중 0~80 ms 에너지를 선형으로 더한 뒤 dB:
     energy = Σ_i E_i,   db = 10·log10(energy)   [dB re FS², A-가중, 배경 제외, 미보정]
   확정된 착지가 없는 스텝은 energy = 0, db = no_touchdown_db (기본 -inf), touchdown = False.
-  substep 에서는 특징만 모으고, 모델 추론은 end_step 에서 B×4 전체에 한 번 한다 (GPU→CPU 동기화 없음).
-  한 발은 정책 스텝(20 ms) 안에 많아야 한 번 확정된다 (착지 후 35 ms 에 확정, go2_qpace).
+  착지가 확정된 substep 마다 바로 추론해 더하므로, 한 정책 스텝 안에 같은 발이 여러 번 착지해도 모두 들어간다.
+  (추론은 매 substep B×4 전체에 한다 — GPU→CPU 동기화 없음.)
   대각 두 발이 서로 다른 스텝에 확정되면 각 스텝에 나뉘어 들어간다 (세트 단위 합이 아니라 스텝 단위 합).
 
   [go2_qpace] 발별 하한 foot_floor_db: 확정된 착지 한 발의 에너지를 10^(floor/10) 아래로 내리지 않는다.
@@ -374,40 +289,30 @@ class DiffImpactStepNoise:
   학습 데이터에 없는 영역이라, 정책이 "한 다리만 살살 놓기"로 비용을 지우지 못하게 막는다.
   None 이면 모델의 db_ref["p1"] (학습 실측 착지 예측 dB 1 백분위), -inf 면 하한 없음.
 
-  [go2_qpace] 탈락 접촉 count_rejected: 착지 규칙(유각기 ≥ 60 ms, 입각기 ≥ 40 ms)에서 빠진 짧은 접촉도
-  그 접촉 속도로 소음 에너지를 계산해 더한다 (물리 법칙 모델은 접촉 속도만 쓰므로 짧은 접촉에도 쓸 수 있다).
-  세트 첫 발 기준(Δ = 0)으로 계산하고 발별 하한도 같이 적용한다. 탈락한 substep 마다 바로 추론하므로
-  한 정책 스텝 안에 같은 발의 탈락 접촉이 여러 번 있어도 모두 더해진다.
-
-  [go2_qpace] 불확실성 반영 uncertainty_k: 접촉 한 번의 에너지에 10^(k·σ_dB/10) 을 곱한다 (σ_dB = 앙상블 dB 표준편차).
+  [go2_qpace] 불확실성 반영 uncertainty_k: 착지 한 번의 에너지에 10^(k·σ_dB/10) 을 곱한다 (σ_dB = 앙상블 dB 표준편차).
   dB 로는 평균 + min(k·σ, uncertainty_max_db). 모델이 모르는 영역(데이터 밖)일수록 앙상블이 갈라져 시끄럽게 본다 → 정책이 모델 오차를
   이용하지 못하게 한다 (2026-11-27 학습: 데이터 밖 접촉 95%, σ 0.8 → 2.3 dB 에서 보행 붕괴). 하한보다 먼저 적용.
   """
 
   def __init__(self, num_envs: int, device: str, model=None, table_path=None,
                no_touchdown_db: float = float("-inf"), foot_floor_db: float | None = None,
-               count_rejected: bool = True, uncertainty_k: float = 0.0,
-               uncertainty_max_db: float = 3.0, **tracker_kwargs):
+               uncertainty_k: float = 0.0, uncertainty_max_db: float = 3.0, **tracker_kwargs):
     from .diffimpact import DEFAULT_TABLE, DiffImpactNoiseModel
     self.model = model or DiffImpactNoiseModel(table_path or DEFAULT_TABLE, device)
     self.no_touchdown_db = no_touchdown_db
     self.foot_floor_db = float(self.model.db_ref["p1"] if foot_floor_db is None else foot_floor_db)
     self.foot_floor_energy = 10.0 ** (self.foot_floor_db / 10.0)
-    self.count_rejected = count_rejected
     self.uncertainty_k = float(uncertainty_k)
     self.uncertainty_max_db = float(uncertainty_max_db)
     self.tracker = TouchdownFeatureTracker(num_envs, self.model.features, device, **tracker_kwargs)
     self.num_envs, self.device = num_envs, device
-    self.step_feats = torch.zeros_like(self.tracker.feats)
-    self.step_offset = torch.zeros(num_envs, 4, device=device)
-    self.step_ready = torch.zeros(num_envs, 4, dtype=torch.bool, device=device)
     z = lambda: torch.zeros(num_envs, 4, device=device)  # noqa: E731
-    self.rej_energy, self.rej_count, self.rej_speed, self.rej_floored = z(), z(), z(), z()
+    self.foot_e, self.count, self.floored, self.speed, self.db_std, self.ood = z(), z(), z(), z(), z(), z()
+    self.ood_frac_sum = torch.zeros(len(self.model.features), device=device)  # Σ (substep ood_frac × 착지 수)
     self.legs = torch.arange(4, device=device).repeat(num_envs)
 
   def begin_step(self):
-    self.step_ready.zero_()
-    for buf in (self.rej_energy, self.rej_count, self.rej_speed, self.rej_floored):
+    for buf in (self.foot_e, self.count, self.floored, self.speed, self.db_std, self.ood, self.ood_frac_sum):
       buf.zero_()
 
   def reset(self, env_ids):
@@ -415,20 +320,25 @@ class DiffImpactStepNoise:
 
   @torch.no_grad()
   def sample(self, *args, **kwargs):
-    """TouchdownFeatureTracker.sample 과 같은 인자."""
+    """TouchdownFeatureTracker.sample 과 같은 인자. 이번 substep 에 확정된 착지의 에너지를 더한다."""
     ready = self.tracker.sample(*args, **kwargs)
-    self.step_feats = torch.where(ready[..., None], self.tracker.feats, self.step_feats)
-    self.step_offset = torch.where(ready, self.tracker.offset, self.step_offset)
-    self.step_ready |= ready
-    if self.count_rejected:
-      B, F = self.num_envs, len(self.model.features)
-      rej = self.tracker.rejected.float()
-      out = self.model.foot_energy(self.tracker.rejected_feats.view(B * 4, F), self.legs)
-      raw = self._pessimistic(out).view(B, 4)
-      self.rej_energy += raw.clamp_min(self.foot_floor_energy) * rej
-      self.rej_floored += (raw < self.foot_floor_energy).float() * rej
-      self.rej_speed += out["contact_speed"].view(B, 4) * rej
-      self.rej_count += rej
+    self.add_touchdowns(ready, self.tracker.feats, self.tracker.offset)
+    return ready
+
+  @torch.no_grad()
+  def add_touchdowns(self, ready, feats, offset):
+    """확정된 착지 ready (B, 4) 의 특징 feats (B, 4, F)·세트 안 시각 offset (B, 4) 로 에너지를 이번 스텝에 더한다."""
+    B, F = self.num_envs, len(self.model.features)
+    out = self.model.foot_energy(feats.reshape(B * 4, F), self.legs, offset.reshape(B * 4), mask=ready.reshape(B * 4))
+    r = ready.float()
+    raw = self._pessimistic(out).view(B, 4)
+    self.foot_e += raw.clamp_min(self.foot_floor_energy) * r
+    self.floored += (raw < self.foot_floor_energy).float() * r
+    self.speed += out["contact_speed"].view(B, 4) * r
+    self.db_std += out["db_std"].view(B, 4) * r
+    self.ood += out["ood"].view(B, 4) * r
+    self.ood_frac_sum += out["ood_frac"] * r.sum()
+    self.count += r
 
   def _pessimistic(self, out):
     """앙상블 평균 에너지 × 10^(min(k·σ_dB, max)/10)  (k = 0 이면 평균 그대로).
@@ -441,45 +351,34 @@ class DiffImpactStepNoise:
   @torch.no_grad()
   def end_step(self):
     """반환 dict (모두 환경별):
-      db (B,)          스텝 소음 [dB re FS²] = 10·log10(Σ 착지·탈락 접촉 에너지), 둘 다 없으면 no_touchdown_db
+      db (B,)          스텝 소음 [dB re FS²] = 10·log10(Σ 확정 착지 에너지), 착지 없으면 no_touchdown_db
       db_spl (B,)      같은 값의 잠정 dBA SPL (db + SPL_OFFSET_DB, 마이크 위치, ±1~3 dB)
-      energy (B,)      Σ 확정 착지 + 탈락 접촉 에너지 [FS²] (없으면 0), 불확실성 반영·발별 하한 적용 후
-      touchdown (B,)   이번 스텝에 확정된 착지 또는 탈락 접촉이 있는지
-      foot_energy (B, 4), foot_db (B, 4)  발별 값 (착지 + 탈락 접촉), 하한 적용 후 (없는 발은 0, -inf)
+      energy (B,)      Σ 확정 착지 에너지 [FS²] (없으면 0), 불확실성 반영·발별 하한 적용 후
+      touchdown (B,)   이번 스텝에 확정된 착지가 있는지
+      foot_energy (B, 4), foot_db (B, 4)  발별 값, 하한 적용 후 (없는 발은 0, -inf)
       ood (B,)         확정 착지의 범위 밖 거리 합 [σ] (진단값)
-      log              배치 요약: touchdowns (확정 착지 수), rejected (탈락 접촉 수), rejected_frac (접촉 중 탈락 비율),
-                       rejected_energy_frac (소음 에너지 중 탈락 접촉 몫), step_db (소음 있는 스텝 평균),
-                       ensemble_db_std, floored_frac (하한에 걸린 접촉 비율), contact_speed (모든 접촉 평균 [m/s]),
-                       ood_frac/<특징> (확정 착지 기준)
+      log              배치 요약: touchdowns (확정 착지 수), step_db (소음 있는 스텝 평균), ensemble_db_std,
+                       floored_frac (하한에 걸린 착지 비율), contact_speed (착지 평균 접촉 속도 [m/s]),
+                       ood_frac/<특징>
     """
     from .diffimpact import SPL_OFFSET_DB
-    B, F = self.num_envs, len(self.model.features)
-    out = self.model.foot_energy(self.step_feats.view(B * 4, F), self.legs, self.step_offset.view(B * 4),
-                                 mask=self.step_ready.view(B * 4))
-    mask = self.step_ready.float()
-    raw_e = self._pessimistic(out).view(B, 4)
-    floored = self.step_ready & (raw_e < self.foot_floor_energy)
-    td_e = raw_e.clamp_min(self.foot_floor_energy) * mask
-    foot_e = td_e + self.rej_energy
+    foot_e = self.foot_e.clone()
     energy = foot_e.sum(-1)
-    touchdown = self.step_ready.any(-1) | (self.rej_count > 0).any(-1)
+    touchdown = (self.count > 0).any(-1)
     db = torch.where(touchdown, 10.0 * torch.log10(energy.clamp_min(1e-30)),
                      torch.full_like(energy, self.no_touchdown_db))
     db_spl = torch.where(touchdown, db + SPL_OFFSET_DB, db)
     foot_db = torch.where(foot_e > 0, 10.0 * torch.log10(foot_e.clamp_min(1e-30)),
                           torch.full_like(foot_e, float("-inf")))
-    n_td, n_rej, n_step = mask.sum(), self.rej_count.sum(), touchdown.float().sum()
-    n_all = (n_td + n_rej).clamp_min(1)
+    n_td, n_step = self.count.sum(), touchdown.float().sum()
+    n = n_td.clamp_min(1)
     log = {
       "touchdowns": n_td,
-      "rejected": n_rej,
-      "rejected_frac": n_rej / n_all,
-      "rejected_energy_frac": self.rej_energy.sum() / energy.sum().clamp_min(1e-30),
       "step_db": torch.where(touchdown, db, torch.zeros_like(db)).sum() / n_step.clamp_min(1),
-      "ensemble_db_std": (out["db_std"].view(B, 4) * mask).sum() / n_td.clamp_min(1),
-      "floored_frac": (floored.float().sum() + self.rej_floored.sum()) / n_all,
-      "contact_speed": ((out["contact_speed"].view(B, 4) * mask).sum() + self.rej_speed.sum()) / n_all,
+      "ensemble_db_std": self.db_std.sum() / n,
+      "floored_frac": self.floored.sum() / n,
+      "contact_speed": self.speed.sum() / n,
     }
-    log.update({f"ood_frac/{f}": v for f, v in zip(self.model.features, out["ood_frac"])})
+    log.update({f"ood_frac/{f}": v for f, v in zip(self.model.features, self.ood_frac_sum / n)})
     return dict(db=db, db_spl=db_spl, energy=energy, touchdown=touchdown, foot_energy=foot_e, foot_db=foot_db,
-                ood=(out["ood"].view(B, 4) * mask).sum(-1), log=log)
+                ood=self.ood.sum(-1), log=log)

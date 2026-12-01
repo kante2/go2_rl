@@ -89,15 +89,17 @@ class QPaceTests(unittest.TestCase):
     self.assertTrue(torch.all(raw < floor - 5.0), raw)  # 원본은 하한보다 훨씬 조용하다고 본다
     noise = DiffImpactStepNoise(1, "cpu", model=model)
     self.assertAlmostEqual(noise.foot_floor_db, floor)
-    noise.step_ready[0, 3] = True
-    noise.step_feats[0, 3] = x[1]
+    ready = torch.zeros(1, 4, dtype=torch.bool); ready[0, 3] = True
+    feats = torch.zeros(1, 4, len(model.features)); feats[0, 3] = x[1]
+    noise.begin_step()
+    noise.add_touchdowns(ready, feats, torch.zeros(1, 4))
     out = noise.end_step()
     self.assertAlmostEqual(out["foot_db"][0, 3].item(), floor, places=4)
     self.assertAlmostEqual(out["log"]["floored_frac"].item(), 1.0)
     self.assertAlmostEqual(out["db_spl"][0].item(), floor + SPL_OFFSET_DB, places=4)
     off = DiffImpactStepNoise(1, "cpu", model=model, foot_floor_db=float("-inf"))
-    off.step_ready[0, 3] = True
-    off.step_feats[0, 3] = x[1]
+    off.begin_step()
+    off.add_touchdowns(ready, feats, torch.zeros(1, 4))
     self.assertAlmostEqual(off.end_step()["foot_db"][0, 3].item(), raw[1].item(), places=3)
 
   def test_episode_cost_return_spans_rollouts(self):

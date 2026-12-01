@@ -18,6 +18,12 @@ bash scripts/run_go2_docker.sh python scripts/train.py Unitree-Go2-QPace-Flat \
 bash scripts/run_go2_docker.sh python scripts/play.py Unitree-Go2-QPace-Flat \
   --checkpoint-file logs/rsl_rl/go2_qpace/RUN/model_9999.pt --viewer viser --target-db -52
 
+# 키보드 보행 + 실시간 소음 dB (학습 소음 모델 DiffImpact). 터미널 4개, UI http://localhost:8082
+#   bash sh_folder/terminal1_bridge.sh
+#   bash sh_folder/terminal2_simulation.sh --model logs/rsl_rl/go2_qpace/RUN/model_9999.pt --target-db -52.2 --state-port 9881
+#   bash sh_folder/sim_qpace_noise.sh --target-db -52.2
+#   bash sh_folder/terminal3_keyboard.sh
+
 # 평가: 목표 dB × 속도 → 실제 로봇 dB, 초과량, 추종 오차, Pareto (CSV)
 bash scripts/run_go2_docker.sh python -m src.locomotion_rl.go2_qpace.step_04_evaluation.evaluate \
   --checkpoint-file logs/rsl_rl/go2_qpace/RUN/model_9999.pt
@@ -43,16 +49,17 @@ bash scripts/run_go2_docker.sh env QPACE_GPU_TESTS=1 MUJOCO_GL=egl python -m uni
 
 ```
 물리 substep(5 ms)마다: 발 속도·위치, 접촉력, 관절각, 액추에이터 토크, 자세, 명령 → 착지 추적기
-착지(학습 데이터 규칙) 후 35 ms에 특징 12개 확정 → 앙상블 모델 → 발별 에너지 E_i (A-가중 0~80 ms)
-탈락 접촉(유각기 < 60 ms 또는 입각기 < 40 ms): 탈락한 substep에 그 접촉 속도로 E_i 계산 (세트 첫 발 기준)
-정책 스텝(20 ms) 끝: E_t = Σ 이번 스텝의 착지 E_i + 탈락 접촉 E_i   (로봇 전체, 없으면 0)
+착지 = 접촉력이 1 N을 넘는 순간 (go2_noise_aware와 같은 판정, 유각기·입각기 조건 없음 → 짧은 접촉도 모두 착지)
+착지 후 20 ms에 특징 12개 확정 (그 전에 같은 발이 다시 닿으면 그때 바로 확정) → 앙상블 모델 → 발별 에너지 E_i
+정책 스텝(20 ms) 끝: E_t = Σ 이번 스텝에 확정된 착지 E_i   (로봇 전체, 없으면 0)
 c_t = E_t / (Δt · 10^(reference_db/10))
 ```
 
-- **탈락 접촉도 비용에 넣는 이유** (`count_rejected_contacts`, 기본 켬): 착지 규칙은 소음 모델 학습 데이터에서
-  정상 착지만 골라낸 기준이다. RL에서 이 규칙 밖 접촉을 0으로 두면 정책이 발을 빠르게 두드려 비용을 지운다.
-  2026-11-27 학습(model_10000 시작, 탈락 접촉 미포함)에서 확인: 800회째 접촉 초당 26회 중 89%가 탈락,
-  행동 노이즈 std 0.39 → 0.84, 속도 추종 악화. 물리 법칙 모델은 접촉 속도만 쓰므로 짧은 접촉에도 쓸 수 있다.
+- **모든 접촉을 착지로 세는 이유**: 2026-11-30까지는 학습 데이터 규칙(유각기 ≥ 60 ms, 입각기 ≥ 40 ms)으로 판정하고
+  규칙 밖 접촉은 탈락 접촉으로 따로 비용을 매겼다. 그런데 시뮬 녹화의 힘은 |접촉력| + 공중값(8~12 N)이라
+  공중값이 두 번 들어가 기준이 8~12 N씩 높았다 (착지 시각이 늦고 20 N 아래 접촉은 비용 0).
+  go2_noise_aware와 같은 1 N 판정으로 바꿨다. 두드리기도 모두 착지로 비용을 받는다
+  (2026-11-27 학습: 규칙 밖 접촉을 0으로 두자 두드리기 보행이 나왔다).
 
 - 에너지를 쓰는 이유: 시간에 따라 더해야 하는 비용(할인 합, GAE)에는 선형 에너지가 맞다. dB는 더할 수 없고
   착지가 없는 스텝에서 −inf가 된다. 한도·PID·로그는 dB로 다루며, dB 비교와 에너지 비교는 같은 결과다.
@@ -69,11 +76,7 @@ c_t = E_t / (Δt · 10^(reference_db/10))
 ## dB 단위와 범위
 
 - 단위: **dB re FS²/s, A-가중, 미보정 상대값**. 소음 모델 출력(녹음 풀스케일 기준)을 시간으로 나눈 로봇 소음 파워.
-- 기본 범위 `min_db=-58`, `max_db=-45`, `reference_db=-52.5`: **측정값 기준** (2026-11-27, 탈락 접촉 포함).
-  baseline 보행(model_34997, actor 고정, 2048 env, 60 iter)의 로봇 소음 파워가 −50.1 dB(착지 초당 6.1회 + 탈락 접촉
-  5.0회, 탈락 접촉의 에너지 몫 6%), 불확실성 반영 비용(k = 1)을 켜면 −49.3 dB. baseline 대비 약 −8 ~ +5 dB가 학습 범위.
-  하한 −60 → −58: 측정 하한(약 −62.5 dB)에 너무 가깝고, −60 목표에서 λ 가 상한에 붙은 채 보행이 무너졌다.
-  탈락 접촉은 대부분 입각 중 힘이 잠깐 빠졌다 돌아오는 느린 접촉이라 29%가 발별 하한에 걸린다.
+- 기본 범위 `min_db=-58.2`, `max_db=-45.2`, `reference_db=-52.2`: **배경 소음 기준** (2026-11-30). 배경(STOP 녹음, 서 있는 로봇) −63.2 dB re FS² = robot_power 단위 −52.2 dB. 하한 = 배경 −6 dB (전체 소음 배경 +1 dB), 상한 = 배경 +7 dB (baseline −49.2 dB = 배경 +3 dB). 근거는 `noise_condition.py` 주석.
 - 실제 음압: 소음 모델의 착지 한 발 `db_spl = db + 118` (잠정 dBA SPL, 마이크 위치, 0~80 ms 평균, ±1~3 dB).
   로봇 소음 파워(초당 합)를 방의 dBA 한도로 쓰려면 기준 시간(예: 1초 Leq)을 정해 변환식을 따로 정해야 한다.
 - MuJoCo 착지는 실측보다 빠르다 (평균 접촉 속도 0.86 m/s, 소음 모델 README 기준 시뮬 적용 편향 +1.4 dB).
@@ -82,10 +85,10 @@ c_t = E_t / (Δt · 10^(reference_db/10))
 
 | 옵션 | 기본 | 뜻 |
 |---|---|---|
-| `--env.noise-condition.min-db / max-db` | −58 / −45 | 학습 목표 dB 범위 |
-| `--env.noise-condition.reference-db` | −52.5 | 비용 정규화 기준 |
+| `--env.noise-condition.min-db / max-db` | −58.2 / −45.2 | 학습 목표 dB 범위 (배경 −6 / +7 dB) |
+| `--env.noise-condition.reference-db` | −52.2 | 비용 정규화 기준 (= 배경 소음) |
 | `--env.noise-cost.foot-floor-db` | None (= db_ref p1, −76.2) | 착지 한 발 소음 하한 [dB] |
-| `--env.noise-cost.count-rejected-contacts` | True | 착지 규칙에서 빠진 짧은 접촉도 비용에 넣음 |
+| `--env.noise-cost.contact-force-threshold` | 1.0 | 착지 판정 접촉력 [N] |
 | `--env.noise-cost.failure-margin-db` | 3 | 넘어짐 비용 (max_db + 이 값) |
 | `--env.noise-cost.uncertainty-k` | 1.0 | 접촉 소음 = 앙상블 평균 + k·표준편차 [dB] (0 이면 평균만) |
 | `--env.noise-cost.uncertainty-max-db` | 3.0 | 불확실성 가산 상한 [dB] |
@@ -148,11 +151,10 @@ baseline 근처(−52 dB)에서 시작해 noise_start부터 3000회 동안 `min_
 - `QPace/robot_power_db`, `QPace/target_db`: 배치 평균 로봇 소음과 목표.
 - `Loss/noise_excess_db`(L_robot − 목표), `Loss/noise_violation_db`, `Loss/noise_satisfied_frac`, `Loss/lagrange_multiplier(_max)`.
 - `QPace/ood_frac/*`: 소음 모델 학습 범위 밖 비율 (진단값, 예측에는 접촉 속도만 쓴다).
-- `QPace/contacts_per_s`, `QPace/touchdowns_per_s`: 모든 접촉 / 규칙에 맞는 착지 (baseline 11.1 / 6.1).
-- `QPace/rejected_frac`, `QPace/rejected_energy_frac`: 탈락 접촉 비율과 소음 에너지 몫 (baseline 45% / 6%).
-  접촉 수와 탈락 비율이 같이 크게 오르면 두드리기 보행이다.
-- `QPace/floored_frac`: 발별 하한에 걸린 접촉 비율 (baseline 29%, 대부분 느린 탈락 접촉).
-- `QPace/contact_speed`: 모든 접촉의 평균 접촉 속도 [m/s] (baseline 0.54). 소음이 줄 때 이 값이 같이 줄어야 정상.
+- `QPace/touchdowns_per_s` (= `QPace/contacts_per_s`): 초당 착지(접촉) 수. 크게 오르면 두드리기 보행이다.
+  (baseline 값은 이전 판정 기준이므로 새 판정으로 다시 재야 한다.)
+- `QPace/floored_frac`: 발별 하한에 걸린 착지 비율.
+- `QPace/contact_speed`: 착지 평균 접촉 속도 [m/s]. 소음이 줄 때 이 값이 같이 줄어야 정상.
 - `Loss/entropy`: 행동 노이즈. 계속 오르면 정책이 불안정하다 (탈락 접촉 미포함 학습에서 3 → 14).
 - `QPace/tracking_error_mps`: 속도 추종 오차 [m/s] (baseline 0.166, 목표 게이트 0.20).
 - `Loss/anchor_mse`, `Loss/target_progress`, `Policy/mean_std`: baseline 이탈 정도, 게이트를 통과한 목표 진행, 행동 표준편차.

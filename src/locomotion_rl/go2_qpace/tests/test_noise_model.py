@@ -1,5 +1,5 @@
 """DiffImpact 물리 법칙 소음 모델(충격량 ∝ v, Hertz τ ∝ v^-1/5)과 착지 추적·스텝 소음(에너지 합 → dB)을 검증한다.
-시뮬레이터 불필요. NoiseModelTest 는 go2_noise_aware 8d4270d 테스트와 같고, TrackerTest 의 착지 판정은 go2_qpace 규칙이다.
+시뮬레이터 불필요. NoiseModelTest 는 go2_noise_aware 8d4270d 테스트와 같고, 착지 판정은 go2_noise_aware 와 같은 규칙이다.
 
 원본 DiffImpact 합성과의 수치 일치는 로컬 검증 스크립트(src/diffimpact, 저장소 밖)로 확인했다.
 """
@@ -118,124 +118,83 @@ class TrackerTest(unittest.TestCase):
     fz = torque_grf_z(q, tau, torch.tensor([[1.0, 0, 0, 0]]))
     self.assertTrue(torch.allclose(fz, torch.full((1, 4), 50.0), atol=1e-3))
 
-  # ---- [go2_qpace] 착지 판정: src/diffimpact/extract_touchdowns.py detect_leg 와 같은 결과인지 ----
+  # ---- 착지 판정: go2_noise_aware 와 같은 규칙 (접촉력 > 1 N 으로 바뀐 substep, 20 ms 뒤 확정) ----
   @staticmethod
-  def reference_events(f, air, on=10., off=4., rise=2., min_swing=.06, min_stance=.04, dt=.005):
-    """extract_touchdowns.detect_leg 를 그대로 옮긴 기준 구현. 착지 시각 j 의 샘플 인덱스 목록."""
-    t = np.arange(len(f)) * dt
-    above = f > air + on
-    out, last_end = [], -np.inf
-    for c in np.flatnonzero(above[1:] & ~above[:-1]) + 1:
-      if t[c] <= last_end:
-        continue
-      k = c - 1
-      while k >= 0 and f[k] <= air + on:
-        k -= 1
-      swing = np.arange(k + 1, c)
-      low = swing[f[swing] < air + off] if len(swing) else swing
-      if len(low) == 0 or t[low[-1]] - t[low[0]] < min_swing - 1e-9:
-        continue
-      j = c
-      while j > low[-1] and f[j - 1] > air + rise:
-        j -= 1
-      e = c
-      while e < len(f) and f[e] >= air + off:
-        e += 1
-      if t[min(e, len(t) - 1)] - t[j] < min_stance - 1e-9:
-        continue
-      out.append(int(j))
-      last_end = t[min(e, len(t) - 1)]
-    return out
+  def reference_events(f, threshold=1.0):
+    """기준 구현: 접촉력이 threshold 이하 → 초과로 바뀐 substep 인덱스 목록 (첫 substep 앞은 공중으로 본다)."""
+    c = np.asarray(f) > threshold
+    return [i for i in range(len(c)) if c[i] and (i == 0 or not c[i - 1])]
 
   def run_force(self, forces, leg=0):
-    """한 다리에 힘 시퀀스를 넣고 확정된 착지의 (확정 substep, 착지 시각 substep) 목록."""
+    """한 다리에 힘 시퀀스를 넣고 확정된 착지의 (확정 substep, 착지 substep, foot_vz_pre) 목록."""
     names = DiffImpactNoiseModel().features
     tr = TouchdownFeatureTracker(1, names, "cpu")
     q = torch.tensor([[0.0, 0.8, -1.6] * 4]); pos, _ = leg_kinematics(q)
-    vel = torch.zeros(1, 4, 3); vel[..., 2] = -0.6
-    out = []
+    out, starts = [], []  # starts: 아직 확정 안 된 착지 substep (기준 구현으로 계산)
     for i, fi in enumerate(forces):
+      vel = torch.zeros(1, 4, 3); vel[..., 2] = -0.01 * i  # substep 마다 다른 속도 → 어느 착지의 특징인지 구분
       contact = torch.zeros(1, 4); contact[0, leg] = float(fi)
       ready = tr.sample(vel, pos, contact, q, torch.zeros(1, 12), torch.tensor([[1.0, 0, 0, 0]]),
                         torch.tensor([[0.5, 0.0, 0.0]]))
       if ready[0, leg]:
-        out.append((i, int(round(tr.last_td[0, leg].item() / 0.005)) - 1))
+        out.append((i, starts.pop(0), tr.feats[0, leg, names.index("foot_vz_pre")].item()))
+      if fi > 1.0 and (i == 0 or forces[i - 1] <= 1.0):
+        starts.append(i)
+      self.assertLessEqual(len(starts), 1)  # 한 발에 진행 중인 착지는 하나뿐
     return out
 
-  def test_touchdown_rule_matches_training_detection(self):
-    air = 8.0  # FR 시뮬 공중값
+  def test_touchdown_rule_matches_noise_aware(self):
     rng = np.random.default_rng(0)
     seq = [0.] * 20
-    # 정상 보행, 짧은 유각기(<60 ms), 짧은 입각기(<40 ms), 떨림, 느린 상승, rise~off 사이 머무름
-    for swing, stance in [(16, 40), (8, 40), (20, 6), (14, 30), (12, 9), (30, 50)]:
+    for swing, stance in [(16, 40), (8, 40), (20, 6), (14, 30), (12, 9), (30, 50)]:  # 짧은 유각기·입각기 포함
       seq += [0.] * swing + [60.] * stance
-    seq += [0., 30.] * 10                       # 떨림: 매 substep 0/30
-    seq += [0.] * 15 + [11., 12., 13., 15., 19., 25., 60.] + [60.] * 20   # 느린 상승 (rise 시작 시각 확인)
-    seq += [0.] * 15 + [11., 11., 13., 60.] + [60.] * 20                  # off 아래·rise 위 구간 뒤 교차
-    seq += list(rng.uniform(0, 70, 60))         # 무작위
+    seq += [0.] * 10 + [0.5, 0.9, 1.0, 1.5, 60.] + [60.] * 10   # 1 N 경계 (1.5 N 에서 착지)
+    seq += list(rng.uniform(0, 3, 60))         # 1 N 근처 무작위
     seq += [0.] * 15 + [60.] * 20
     f = np.array(seq)
-    expected = self.reference_events(f, air)
-    got = self.run_force(f, leg=0)
-    self.assertEqual([j for _, j in got], expected)
-    # 확정은 착지 시각 j 뒤 35 ms(7 substep) 또는 그 뒤 on 교차 시점
-    self.assertTrue(all(i - j >= 7 for i, j in got))
-    self.assertGreater(len(expected), 4)
+    expected = self.reference_events(f)
+    got = self.run_force(f)
+    # 모든 착지가 정확히 한 번씩 확정된다 (짧은 접촉 포함, 빠른 재착지는 조기 확정)
+    self.assertEqual(sorted(j for _, j, _ in got), expected)
+    self.assertGreater(len(expected), 10)
+    for i, j, vz in got:
+      self.assertTrue(1 <= i - j <= 4, (i, j))  # 20 ms 뒤 확정, 재착지면 그보다 일찍
+      # foot_vz_pre = 착지 substep 기준 (-10, -5, 0 ms) 가중 평균 (-10 ms 이전 substep 은 reset 후 0)
+      w = [(0.3, j - 2), (0.5, j - 1), (0.2, j)]
+      ref = sum(c * (-0.01 * k) for c, k in w if k >= 0)
+      self.assertAlmostEqual(vz, ref, places=5)
 
-  def test_initial_contact_is_not_a_touchdown(self):
-    self.assertEqual(self.run_force([60.] * 40), [])  # reset 직후 이미 닿아 있음 → 유각기 없음
-    self.assertEqual(self.run_rejected([60.] * 40), 0)  # 탈락 접촉으로도 세지 않음
+  def test_normal_touchdown_confirms_after_20ms(self):
+    got = self.run_force([0.] * 20 + [60.] * 20)
+    self.assertEqual([(i, j) for i, j, _ in got], [(24, 20)])
 
-  def run_rejected(self, forces, leg=0):
-    """한 다리 힘 시퀀스의 탈락 접촉 수."""
-    names = DiffImpactNoiseModel().features
-    tr = TouchdownFeatureTracker(1, names, "cpu")
+  def test_initial_contact_is_a_touchdown(self):
+    # noise_aware 와 같다: reset 직후 이미 닿아 있어도 첫 접촉을 착지로 센다
+    self.assertEqual([(i, j) for i, j, _ in self.run_force([60.] * 40)], [(4, 0)])
+
+  def test_fast_tapping_is_not_lost(self):
+    # 10 ms 주기 두드리기: 20 ms 확정 전에 다시 닿으므로 매번 조기 확정되어야 한다
+    seq = [0.] * 20 + [60., 0.] * 10 + [0.] * 10
+    got = self.run_force(seq)
+    self.assertEqual(sorted(j for _, j, _ in got), self.reference_events(seq))
+    self.assertEqual(len(got), 10)
+
+  def test_step_noise_counts_every_tap(self):
     q = torch.tensor([[0.0, 0.8, -1.6] * 4]); pos, _ = leg_kinematics(q)
     vel = torch.zeros(1, 4, 3); vel[..., 2] = -0.6
-    n = 0
-    for fi in forces:
-      contact = torch.zeros(1, 4); contact[0, leg] = float(fi)
-      tr.sample(vel, pos, contact, q, torch.zeros(1, 12), torch.tensor([[1.0, 0, 0, 0]]),
-                torch.tensor([[0.5, 0.0, 0.0]]))
-      n += int(tr.rejected[0, leg])
-      if tr.rejected[0, leg]:
-        self.assertAlmostEqual(tr.rejected_feats[0, leg, names.index("foot_vz_pre")].item(), -0.6, places=5)
-    return n
-
-  def test_short_contacts_are_rejected_events(self):
-    # 정상 착지 1 + 짧은 유각기(20 ms) 3 + 짧은 입각기(15 ms) 2 → 착지 1, 탈락 5
-    seq = [0.] * 20 + [60.] * 20                 # 정상
-    seq += ([0.] * 4 + [60.] * 10) * 3           # 유각기 20 ms < 60 ms
-    seq += [0.] * 20 + [60.] * 3 + [0.] * 20 + [60.] * 3 + [0.] * 20   # 입각기 15 ms < 40 ms
-    self.assertEqual(len(self.run_force(seq)), 1)
-    self.assertEqual(self.run_rejected(seq), 5)
-
-  def test_step_noise_charges_rejected_contacts(self):
-    q = torch.tensor([[0.0, 0.8, -1.6] * 4]); pos, _ = leg_kinematics(q)
-    vel = torch.zeros(1, 4, 3); vel[..., 2] = -0.6
-    seq = [0.] * 20 + [60.] * 20 + ([0.] * 2 + [60.] * 2) * 10  # 정상 착지 뒤 20 ms 주기로 두드리기
-
-    def total(count_rejected):
-      noise = DiffImpactStepNoise(1, "cpu", count_rejected=count_rejected)
-      e, rej = 0.0, 0.0
-      for k in range(len(seq) // 4):
-        noise.begin_step()
-        for i in range(4):
-          contact = torch.zeros(1, 4); contact[0, 0] = seq[4 * k + i]
-          noise.sample(vel, pos, contact, q, torch.zeros(1, 12), torch.tensor([[1.0, 0, 0, 0]]),
-                       torch.tensor([[0.5, 0.0, 0.0]]))
-        out = noise.end_step()
-        e += out["energy"].item(); rej += out["log"]["rejected"].item()
-      return e, rej, noise
-
-    e_on, rej_on, noise = total(True)
-    e_off, rej_off, _ = total(False)
-    self.assertEqual(rej_off, 0)
-    self.assertGreaterEqual(rej_on, 9)  # 두드리기 10 번 (마지막은 시퀀스 끝과 겹칠 수 있음)
-    # 탈락 접촉 하나 = 같은 접촉 속도(0.6 m/s) 착지 한 번 (세트 첫 발 기준) 에너지
-    x = noise.tracker.rejected_feats[0, 0][None]
-    one = noise.model.foot_energy(x, torch.tensor([0]))["energy"].item()
-    self.assertAlmostEqual(e_on - e_off, rej_on * one, delta=1e-6 * e_on + 1e-12)
+    seq = [0.] * 20 + [60., 0.] * 12 + [0.] * 8  # 두드리기 12 번, 한 정책 스텝 안에 같은 발 2 번씩
+    noise = DiffImpactStepNoise(1, "cpu", foot_floor_db=float("-inf"))
+    e, n = 0.0, 0.0
+    for k in range(len(seq) // 4):
+      noise.begin_step()
+      for i in range(4):
+        contact = torch.zeros(1, 4); contact[0, 0] = seq[4 * k + i]
+        noise.sample(vel, pos, contact, q, torch.zeros(1, 12), torch.tensor([[1.0, 0, 0, 0]]),
+                     torch.tensor([[0.5, 0.0, 0.0]]))
+      out = noise.end_step()
+      e += out["energy"].item(); n += out["log"]["touchdowns"].item()
+    self.assertEqual(n, 12)
+    self.assertGreater(e, 0)
 
   def test_uncertainty_penalty_raises_energy(self):
     q = torch.tensor([[0.0, 0.8, -1.6] * 4]); pos, _ = leg_kinematics(q)
@@ -270,7 +229,7 @@ class TrackerTest(unittest.TestCase):
       for i in range(4):
         n = 4 * k + i
         contact = torch.zeros(1, 4)
-        if n >= 20:  # 100 ms 공중 뒤 FR·RL 동시 착지 (substep 20), 35 ms 뒤 substep 27 = 스텝 6 에서 확정
+        if n >= 20:  # 100 ms 공중 뒤 FR·RL 동시 착지 (substep 20), 20 ms 뒤 substep 24 = 스텝 6 에서 확정
           contact[0, [0, 3]] = 100.0
         noise.sample(vel, pos, contact, q, torch.zeros(1, 12), torch.tensor([[1.0, 0, 0, 0]]),
                      torch.tensor([[0.5, 0.0, 0.0]]))
