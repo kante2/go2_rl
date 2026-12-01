@@ -1,232 +1,148 @@
-# Unitree RL Mjlab
+# Unitree Go2 상태 수신
 
+Jetson에서 Unitree SDK2로 DDS 도메인 `0`의 `rt/lowstate`를 구독합니다. 이 토픽은 ROS 2에서 `/lowstate`로 표시됩니다. 수신기는 전체 LowState 메시지를 Jetson의 `/go2/lowstate` 토픽으로 계속 발행합니다. 모터 명령은 발행하지 않습니다.
 
-## ✳️ Overview
-Unitree RL Mjlab is a reinforcement learning project built upon the
-[mjlab](https://github.com/mujocolab/mjlab.git), using MuJoCo as its 
-physics simulation backend, currently supporting only the Unitree Go2 quadruped.
+## 소스 위치
 
-Mjlab combines [Isaac Lab](https://github.com/isaac-sim/IsaacLab)'s proven API
-with best-in-class [MuJoCo](https://github.com/google-deepmind/mujoco_warp)
-physics to provide lightweight, modular abstractions for RL robotics research
-and sim-to-real deployment.
+| 경로 | 용도 |
+| --- | --- |
+| `src/unitree_sdk2/` | C++ 수신기에 사용하는 Unitree SDK2 |
+| `src/unitree_go/` | ROS 2에서 `unitree_go/msg/LowState`를 쓰기 위한 메시지 패키지 |
+| `src/go2_lowstate.cpp` | Go2 상태 수신기 |
 
-<div align="center">
-
-| <div align="center">  MuJoCo </div>                                                                                                                                           | <div align="center"> Physical </div>                                                                                                                                               |
-|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| <div style="width:250px; height:150px; overflow:hidden;"><img src="doc/gif/go2-velocity.gif" style="width:100%; height:100%; object-fit:cover; object-position:center;"></div> | <div style="width:250px; height:150px; overflow:hidden;"><img src="doc/gif/go2-velocity-real.gif" style="width:100%; height:100%; object-fit:cover; object-position:center;"></div> |
-
-</div>
-
-
-## 📦 Installation and Configuration
-
-Please refer to [setup.md](doc/setup_en.md) for installation and configuration steps.
-
-For the Go2 Docker environment, GPU training, simulation keyboard control and real-robot
-closed-loop control with a web viewer, see [the Docker guide](docker/README.md).
-
-
-## 🔁 Process Overview
-
-The basic workflow for using reinforcement learning to achieve motion control is:
-
-`Train` → `Play` → `Sim2Real`
-
-- **Train**: The agent interacts with the MuJoCo simulation and optimizes policies through reward maximization.
-- **Play**: Replay trained policies to verify expected behavior.
-- **Sim2Real**: Deploy trained policies to physical Unitree robots for real-world execution.
-
-
-### Source layout: follow the training setup
-
-```text
-src/locomotion_rl/go2_baseline/
-├── registry.py                 Register the Flat/Rough tasks
-├── step_01_environment/        Scene, robot, actions, commands, randomization
-│   ├── scene.py, actions.py, commands.py, events.py
-│   └── base_env.py, go2_env.py
-├── step_02_learning/           Observations, rewards, episode rules, curriculum
-│   ├── observations.py, rewards.py, terminations.py, curriculum.py, metrics.py
-│   └── mdp/                   Functions that compute the configured terms
-├── step_03_training/           PPO settings, training orchestration, saving
-│   └── ppo.py, runner.py, train.py
-└── step_04_evaluation/         Load and replay trained policies
-    └── play.py
-```
-
-The folder numbers show the order for reading and configuring the training pipeline.
-During training, observations → policy/actions → physics → rewards and next observations
-repeat in a loop, with PPO updates after each rollout. Robot models and control constants
-remain in `src/assets/robots/unitree_go2/`; the existing `scripts/train.py` and
-`scripts/play.py` commands are thin entry points into steps 03 and 04.
-See [kante_.md](kante_.md) for the detailed Korean guide and configuration map.
-
-## 🛠️ Usage Guide
-
-### 1. Velocity Tracking Training
-
-Run the following command to train a velocity tracking policy:
+두 의존성 소스는 이 Jetson의 `src/`에 있으며 Git에서는 제외됩니다. 새 체크아웃에서 폴더가 없다면 저장소 루트에서 아래 명령으로 준비하세요. 두 번째 명령은 Jetson에 이미 있는 `~/unitree_ros2`에서 메시지 패키지만 복사합니다.
 
 ```bash
-python scripts/train.py Unitree-Go2-Flat --env.scene.num-envs=4096
+git clone https://github.com/unitreerobotics/unitree_sdk2.git src/unitree_sdk2
+cp -a "$HOME/unitree_ros2/cyclonedds_ws/src/unitree/unitree_go" src/unitree_go
 ```
 
-For a short execution check (8 environments, 3 PPO iterations, 8 rollout steps per
-environment), run:
+## C++ 수신기 빌드
+
+저장소 루트에서 실행합니다. SDK2 설치 결과와 수신기 실행 파일은 모두 `build/`에 생성됩니다.
 
 ```bash
-python scripts/train.py Unitree-Go2-Flat \
-  --env.scene.num-envs 8 \
-  --agent.max-iterations 3 \
-  --agent.num-steps-per-env 8 \
-  --agent.save-interval 1 \
-  --agent.logger tensorboard \
-  --agent.run-name refactor_smoke
+cmake -S src/unitree_sdk2 -B build/sdk2-build \
+  -DBUILD_EXAMPLES=OFF -DCMAKE_INSTALL_PREFIX="$PWD/build/sdk2-install"
+cmake --install build/sdk2-build
+cmake -S . -B build -Dunitree_sdk2_DIR="$PWD/build/sdk2-install/lib/cmake/unitree_sdk2"
+cmake --build build
 ```
 
-This checks the training and checkpoint/export paths; it does not establish walking
-performance. Results are saved under `logs/rsl_rl/go2_velocity/*_refactor_smoke/`.
+## Jetson에서 실행
 
-Multi-GPU Training: Scale to multiple GPUs using --gpu-ids:
+Go2의 전원을 켜고 Jetson과 이더넷으로 연결합니다. 이 Jetson에서는 Go2 대역의 Jetson 로컬 IPv4 주소인 `192.168.123.99`를 지정합니다.
 
 ```bash
-python scripts/train.py Unitree-Go2-Flat \
-  --gpu-ids 0 1 \
-  --env.scene.num-envs=4096
+source /opt/ros/humble/setup.bash
+ros2 launch ./src/launch/go2_lowstate.launch.py local_ip:=192.168.123.99
 ```
 
-- The first argument (e.g., Unitree-Go2-Flat) specifies the training task.
-Available velocity tracking tasks:
-  - Unitree-Go2-Flat
-  - Unitree-Go2-Rough
+직접 실행하려면 `./build/go2_lowstate 192.168.123.99`를 사용합니다. 수신기는 `Ctrl+C`로 종료할 때까지 실행됩니다.
 
-> [!NOTE]
-> For more details, refer to the mjlab documentation:
-> [mjlab documentation](https://mujocolab.github.io/mjlab/index.html).
+## ROS 2 메시지 패키지 빌드
 
-#### ⚙️  Parameter Description
-- `--env.scene`: simulation scene configuration (e.g., num_envs, dt, ground type, gravity, disturbances)
-- `--env.observations`: observation space configuration (e.g., joint state, IMU, commands, etc.)
-- `--env.rewards`: reward terms used for policy optimization
-- `--env.commands`: task commands (e.g., velocity, pose, or motion targets)
-- `--env.terminations`: termination conditions for each episode
-- `--agent.seed`: random seed for reproducibility
-- `--agent.resume`: resume from the last saved checkpoint when enabled
-- `--agent.policy`: policy network architecture configuration
-- `--agent.algorithm`: reinforcement learning algorithm configuration (PPO, hyperparameters, etc.)
-
-**Training results are stored at**：`logs/rsl_rl/go2_velocity/<date_time>/model_<iteration>.pt`
-
-### 2. Simulation Validation
-
-To visualize policy behavior in MuJoCo:
-
-Velocity tracking:
-```bash
-python scripts/play.py Unitree-Go2-Flat --checkpoint-file=logs/rsl_rl/go2_velocity/2026-xx-xx_xx-xx-xx/model_xx.pt
-```
-
-**Note**：
-
-- During training, policy.onnx and policy.onnx.data are also exported for deployment onto physical robots.
-
-**Visualization**：
-
-| Go2                              |
-|----------------------------------|
-| ![go2](doc/gif/go2-velocity.gif) |
-
-### 3. Real Deployment
-
-Before deployment, install the required communication tools:
-- [cyclonedds](https://github.com/eclipse-cyclonedds/cyclonedds.git)
-- [unitree_sdk2](https://github.com/unitreerobotics/unitree_sdk2.git)
-
-<div style="margin-left: 20px;">
-
-#### 3.1 Power On the Robot
-Start the robot in suspended state and wait until it enters `zero-torque` mode.
-
-#### 3.2 Enable Debug Mode
-While in `zero-torque` mode, press `L2 + R2` on the controller. The robot will enter `debug mode` with joint damping enabled.
-
-#### 3.3 Connect to the Robot
-Connect your PC to the robot via Ethernet. Configure the network as:
-- Address：`192.168.123.222`
-- Netmask：`255.255.255.0`
-
-Use `ifconfig` to determine the Ethernet device name for deployment.
-
-#### 3.4 Compilation
-
-Example: Unitree Go2 velocity control.
-Place `policy.onnx` and `policy.onnx.data` into: `deploy/robots/go2/config/policy/velocity/v0/exported`.
-Then compile:
+`ros2 topic echo` 등에서 `unitree_go` 메시지 타입을 사용할 때 실행합니다. ROS 2 Humble과 `ros-humble-rosidl-generator-dds-idl`이 필요합니다.
 
 ```bash
-cd deploy/robots/go2
-mkdir build && cd build
-cmake .. && make
+source /opt/ros/humble/setup.bash
+colcon --log-base build/ros-log build --base-paths src/unitree_go \
+  --build-base build/ros-build --install-base build/ros-install \
+  --packages-select unitree_go
+source build/ros-install/local_setup.bash
+ros2 interface show unitree_go/msg/LowState
 ```
 
-#### 3.5 Deployment
+## Go2와 Livox MID-360 함께 수신
 
-## 3.5.1 Simulation Deployment
-
-Before deploying on the real robot, it is recommended to perform simulation deployment using [unitree_mujoco](https://github.com/unitreerobotics/unitree_mujoco)
-to prevent abnormal behaviors on the physical robot. This framework has already integrated it.
-
-Build unitree_mujoco：
+MID-360 드라이버 소스는 `src/livox_ros_driver2/`, Livox SDK는
+`src/Livox-SDK2/`에 둡니다. 드라이버는 빌드할 때 바로 옆의 SDK를
+함께 컴파일합니다. 이 Jetson에는 두 폴더가 이미 준비되어 있습니다.
+새 체크아웃에서 소스가 없다면 저장소 루트에서 다음 명령을 실행하세요.
 
 ```bash
-cd simulate
-mkdir build && cd build
-cmake .. && make -j8
+mkdir -p build
+git clone --single-branch --branch LiDAR \
+  https://github.com/hajaemingood/lidar-camera-odometry.git build/lidar-camera-odometry-upstream
+cp -a build/lidar-camera-odometry-upstream/src/livox_ros_driver2 \
+  build/lidar-camera-odometry-upstream/src/Livox-SDK2 src/
 ```
 
-Launch the simulator (note that a gamepad must be connected):
+드라이버를 빌드합니다.
 
 ```bash
-./simulate/build/unitree_mujoco
+sudo apt install libpcl-dev ros-humble-pcl-conversions
+source /opt/ros/humble/setup.bash
+colcon --log-base build/livox-log build \
+  --base-paths src/livox_ros_driver2 \
+  --build-base build/livox-build --install-base build/livox-install \
+  --packages-select livox_ros_driver2 --cmake-clean-cache --cmake-args -DBUILD_TESTING=OFF
 ```
 
-Go2 is configured by default in `simulate/config.yaml`.
-
-Launch the simulation control program:
+Jetson의 MID-360 수신 IP는 `enP8p1s0`에 설정된 `192.168.1.50`입니다.
+센서 IP는 원본 저장소 설정의 `192.168.1.164`를 사용합니다. 실제 센서 IP가
+다르면 [MID-360 설정](src/launch/config/mid360.json)의 `lidar_configs[0].ip`를
+수정하세요. Go2와 MID-360을 한 포트에 연결하는 경우 두 센서가 같은 유선
+스위치에 연결되어 있어야 합니다.
 
 ```bash
-cd deploy/robots/go2/build
-./go2_ctrl --network=lo
+source /opt/ros/humble/setup.bash
+source build/livox-install/local_setup.bash
+ros2 launch ./src/launch/go2_mid360.launch.py
 ```
 
-## 3.5.2 Real-Robot Deployment
-
-Launch the control program on the real robot:
+런치는 Go2 상태를 `/go2/lowstate`에 계속 발행하고, MID-360 드라이버는
+`/livox/lidar`와 `/livox/imu`를 계속 발행합니다. 다른 터미널에서
+아래와 같이 확인할 수 있습니다.
 
 ```bash
-cd deploy/robots/go2/build
-./go2_ctrl --network=enp5s0
+source /opt/ros/humble/setup.bash
+source build/ros-install/local_setup.bash
+export ROS_DOMAIN_ID=0 ROS_LOCALHOST_ONLY=0 RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+export CYCLONEDDS_URI='<CycloneDDS><Domain><General><Interfaces><NetworkInterface address="192.168.123.99"/></Interfaces></General></Domain></CycloneDDS>'
+
+ros2 topic list --no-daemon --spin-time 3 -t
+ros2 topic echo /go2/lowstate --qos-reliability best_effort --field foot_force --once
+ros2 topic echo /livox/lidar --qos-reliability best_effort --field width --once
 ```
 
-**Arguments**：
-- `network`: The network interface used to connect to the robot. Use `lo` for simulation deployment, and `enp5s0` for the real robot(You can check it using the `ifconfig` command) 
+## 셸 스크립트로 실행
 
-</div>
+저장소 루트에서 필요한 스크립트 하나를 실행합니다.
 
-**Deployment Results**：
+```bash
+./sh_folder/run_lidar.sh       # MID-360만 실행
+./sh_folder/run_go2.sh         # Go2 상태 스트리밍
+./sh_folder/run_go2_lidar.sh   # Go2와 MID-360 스트리밍
+```
 
-| Go2                                                    |
-|--------------------------------------------------------|
-| <img src="doc/gif/go2-velocity-real.gif" width="300"/> |
+스트리밍을 종료하려면 `Ctrl+C`를 누릅니다.
+`local_ip:=192.168.123.99` 등 런치 인자를 스크립트 뒤에 추가할 수 있습니다.
 
+LiDAR만 연결할 때 `run_lidar.sh`는 Jetson의 LiDAR 주소 `192.168.1.50`를 DDS에도 사용합니다. Go2 전용 및 동시 런치는 DDS에 Go2 대역 주소 `192.168.123.99`를 사용합니다.
 
-## 🎉  Acknowledgements
+## MID-360 데이터를 Wi-Fi로 발행
 
-This project would not be possible without the contributions of the following repositories:
+MID-360 센서(`192.168.1.164`)는 Jetson의 유선 주소(`192.168.1.50`)로 데이터를 보냅니다. Jetson은 Wi-Fi 주소(`192.168.0.54`)에서 ROS 2 도메인 `0`으로 `/livox/lidar`와 `/livox/imu`를 계속 발행합니다. Go2는 꺼 둔 상태에서도 실행할 수 있습니다.
 
-- [mjlab](https://github.com/mujocolab/mjlab.git): training and execution framework
-- [rsl_rl](https://github.com/leggedrobotics/rsl_rl.git): reinforcement learning algorithm implementation
-- [mujoco_warp](https://github.com/google-deepmind/mujoco_warp.git): GPU-accelerated rendering and simulation interface
-- [mujoco](https://github.com/google-deepmind/mujoco.git): high-fidelity rigid-body physics engine
+저장소 루트에서 다음 명령을 실행합니다.
+
+```bash
+bash sh_folder/publish_mid360_data.sh
+```
+
+같은 설정을 직접 지정하려면 `./sh_folder/run_lidar.sh local_ip:=192.168.0.54`를 사용합니다. `local_ip`는 ROS 2 DDS의 발행 주소이고, 센서 데이터를 받는 유선 주소는 [MID-360 설정](src/launch/config/mid360.json)에 있습니다.
+
+Jetson의 다른 터미널에서 Wi-Fi 인터페이스를 선택해 확인합니다.
+
+```bash
+source /opt/ros/humble/setup.bash
+export ROS_DOMAIN_ID=0 ROS_LOCALHOST_ONLY=0 RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+export CYCLONEDDS_URI='<CycloneDDS><Domain><General><Interfaces><NetworkInterface address="192.168.0.54"/></Interfaces></General></Domain></CycloneDDS>'
+
+ros2 topic list --no-daemon --spin-time 3 -t
+ros2 topic echo /livox/lidar sensor_msgs/msg/PointCloud2 --qos-reliability best_effort --field width --once
+ros2 topic echo /livox/imu sensor_msgs/msg/Imu --qos-reliability best_effort --field angular_velocity --once
+```
+
+같은 Wi-Fi에 연결된 다른 PC에서 구독할 때도 도메인 `0`을 사용하고, 위 DDS 설정의 주소에는 그 PC의 Wi-Fi IPv4를 넣습니다. 두 토픽의 실제 데이터 수신은 Jetson에서 확인했습니다.

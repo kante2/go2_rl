@@ -1,21 +1,7 @@
-*.egg-info
-.idea
-outputs
-logs
-wandb
-MUJOCO_LOG.TXT
-deploy/robots/go2/build
-simulate/build
-
-# Python bytecode
-__pycache__/
-*.py[cod]
-
-# ROS workspace outputs and downloaded navigation dependencies
 /build/
-/install/
+/src/unitree_sdk2/
+/src/unitree_go/
+__pycache__/
+/src/livox_ros_driver2/
+/src/Livox-SDK2/
 /log/
-/third_party/go2_navigation/
-/.venv_go2_real/
-/artifacts/go2_real/
-/artifacts/go2_real_quietpaw/
