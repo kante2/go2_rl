@@ -139,20 +139,20 @@ def coverage_figure(path, title, v_by_leg, curve, ranges, new_v=None):
     v = np.array(curve['v'])
     for ax, leg in zip(axs.flat, LEGS):
         r = ranges[leg]
-        ax.axvspan(r['p1'], r['p99'], color='#cce3fd', alpha=0.6, lw=0, label='training data p1–p99')
         y = np.array(curve['legs'][leg]['db_spl'])
         inside = (v >= r['p1']) & (v <= r['p99'])
-        ax.plot(v, y, '--', color='#257de0', lw=1.5, label='prediction (extrapolated)')
-        ax.plot(v[inside], y[inside], '-', color='#257de0', lw=2.5, label='prediction (within data)')
+        ax.plot(v, y, '--', color='#257de0', lw=1.5, label='prediction, extrapolated by physics law (outside training p1–p99)')
+        ax.plot(v[inside], y[inside], '-', color='#257de0', lw=2.5, label='prediction within training data (p1–p99)')
         ax2 = ax.twinx()
         bins = np.linspace(0, v.max(), 40)
         ax2.hist(v_by_leg[leg], bins=bins, color='#666666', alpha=0.35, label='training touchdowns')
         if new_v is not None:
             ax2.hist(new_v[leg], bins=bins, histtype='step', color='#f47230', lw=2, label='new touchdowns')
         ax2.set_yticks([]); ax2.grid(False)
+        ax.set_zorder(ax2.get_zorder() + 1); ax.patch.set_visible(False)   # 곡선을 막대 위에
         ax.set_title(f'{leg}  ·  v range p1–p99 {r["p1"]:.2f}–{r["p99"]:.2f} m/s (n={r["n"]})', loc='left', fontsize=10)
     for ax in axs[-1]:
-        ax.set_xlabel('Contact speed v = −(foot vz + body vz) [m/s]')
+        ax.set_xlabel('Contact speed v [m/s]\n(downward foot speed just before touchdown, not walking speed)', fontsize=9)
     for ax in axs[:, 0]:
         ax.set_ylabel('Predicted single-foot noise [dBA SPL]')
     h1, l1 = axs[0, 0].get_legend_handles_labels()
@@ -160,9 +160,9 @@ def coverage_figure(path, title, v_by_leg, curve, ranges, new_v=None):
     labels = l1 + ['training touchdowns (histogram)']
     if new_v is not None:
         handles.append(plt.Line2D([], [], color='#f47230', lw=2)); labels.append('new touchdowns (histogram)')
-    fig.legend(handles, labels, loc='upper right', ncol=2, frameon=False, fontsize=8.5, bbox_to_anchor=(1.0, 1.0))
     fig.suptitle(title, x=0.0, ha='left', fontsize=11)
-    fig.tight_layout(rect=(0, 0, 1, 0.93))
+    fig.tight_layout(rect=(0, 0.06, 1, 0.97))
+    fig.legend(handles, labels, loc='lower center', ncol=2, frameon=False, fontsize=8.5, bbox_to_anchor=(0.5, 0.0))
     fig.savefig(path, bbox_inches='tight')
     plt.close(fig)
 
@@ -298,7 +298,7 @@ def eval_new(a):
     ranges = {leg: cov['splits']['train'][leg]['contact_speed'] for leg in LEGS}
     vb = {leg: np.array([]) for leg in LEGS}
     coverage_figure(out / 'coverage_new.png', f'{a.iter} model on new data "{a.name}" ({len(d["td"])} sets) — '
-                    f'shaded = {a.iter} training range', vb, cov['prediction_curve'], ranges, new_v=new_v)
+                    f'solid line = {a.iter} training range', vb, cov['prediction_curve'], ranges, new_v=new_v)
     f = lambda x: f'{x:.2f}'
     L = [f'# {a.iter} 모델로 새 데이터 평가: {a.name}', '', f'- 데이터: `{data_dir}` ({len(d["td"])}세트)', '',
          '## 새 착지가 학습 범위 밖인 비율', '', '| 다리 | 새 v p1 / p50 / p99 | 반복 범위 p1–p99 | p1 아래 | p99 위 |', '|---|---|---|---|---|']
@@ -368,7 +368,7 @@ def report(a):
         mn = [r[f'{leg}_v_min'] for r in rows]; mx = [r[f'{leg}_v_max'] for r in rows]
         ax.hlines(yy, mn, mx, color='#9dc8f7', lw=2, label='min–max')
         ax.hlines(yy, lo, hi, color='#257de0', lw=7, label='p1–p99')
-        ax.set_title(leg, loc='left'); ax.set_xlabel('Contact speed [m/s]')
+        ax.set_title(leg, loc='left'); ax.set_xlabel('Contact speed v [m/s]\n(downward foot speed at touchdown)', fontsize=9)
     axs[0].set_yticks(yy); axs[0].set_yticklabels(names)
     axs[-1].legend(frameon=False, fontsize=8, loc='lower right')
     fig.suptitle('Training-data contact-speed range per iteration (prediction is data-backed inside, extrapolated outside)',
