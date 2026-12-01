@@ -16,6 +16,9 @@ N은 <dir>의 같은 <base> 파일을 보고 자동으로 매긴다. 시각은 �
 (cmd_t, cmd_vel = 정책에 들어간 [vx, vy, wz]). 시뮬은 terminal2_simulation.sh --real-command-port 9905로
 같은 명령을 직접 받는다. 정렬에는 두 파일 모두 ls_t_sync(로봇 tick / sim_time 기준, 지터 없음)를 쓴다.
 
+마이크 dB UI(sh_folder/mic_db_ui.sh)에는 실로봇(/lowstate 발 접촉력·IMU, R2 명령)과 시뮬 상태를
+UDP --ui-port 9921로 최대 50 Hz씩 넘긴다 (녹화 여부와 무관, 실패해도 무시, 0이면 끔). UI가 DDS에 붙지 않게 하려는 것이다.
+
 시뮬 수신·저장은 별도 프로세스(sim_worker)에서 한다. 같은 프로세스의 스레드로 받으면 ROS 콜백
 (초당 ~1700개)과 GIL을 나눠 200 Hz를 못 따라가고 (2026-11-26 확인: 0.57배), 시뮬 파일이 잘린다.
 """
@@ -41,12 +44,44 @@ from sync_record_rl import COMMAND_SCHEMA, FS, SCHEMAS, DiskStream, RemoteAudio,
 from record_sim import PROJECT_ROOT, SimRecorder
 
 
-def sim_worker(port, conn, total, rows, gaps):
+UI_RATE_HZ = 50.0  # 마이크 dB UI(src/db_collector/live_db)로 보내는 상태 전달 주기
+
+
+class UiForward:
+    """마이크 dB UI에 실로봇/시뮬 상태를 UDP로 넘긴다 (127.0.0.1, 최대 50 Hz, 실패해도 무시).
+
+    UI는 ROS/DDS에 붙지 않는다: R2 실행 중 새 DDS 참가자가 생기면 R2가 안전 정지되기 때문에,
+    이미 DDS에 연결된 이 세션이 받은 값을 대신 넘긴다. 녹화 여부와 관계없이 항상 보낸다.
+    """
+
+    def __init__(self, port):
+        self.address = ('127.0.0.1', port)
+        self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM) if port else None
+        if self.socket:
+            self.socket.setblocking(False)
+        self.next_send = 0.0
+
+    def due(self, now):
+        if self.socket is None or now < self.next_send:
+            return False
+        self.next_send = now + 1.0 / UI_RATE_HZ
+        return True
+
+    def send(self, packet):
+        try:
+            self.socket.sendto(json.dumps(packet, separators=(',', ':'), allow_nan=False).encode(), self.address)
+        except (OSError, ValueError, TypeError):
+            pass
+
+
+def sim_worker(port, conn, total, rows, gaps, ui_port=0):
     """자식 프로세스: 시뮬 UDP(200 Hz)를 받아 녹화 구간을 SimRecorder로 저장한다.
 
     부모 → ('start', path, started) / ('stop', finished, events) / ('quit',)
     자식 → ('ready',) / ('saved', n, gaps) / ('error', message)
+    ui_port가 있으면 최대 50 Hz로 발 접촉력·자세·속도·명령을 마이크 dB UI에 넘긴다.
     """
+    ui = UiForward(ui_port)
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl+C는 부모가 받아 stop을 보낸다
     receiver = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
@@ -102,6 +137,15 @@ def sim_worker(port, conn, total, rows, gaps):
                 continue
             received = time.monotonic()  # 부모와 같은 시스템 monotonic 시계
             total.value += 1
+            if ui.due(received):
+                try:
+                    packet = json.loads(payload)
+                    low, raw = packet['low'], packet['raw']
+                    ui.send(dict(kind='sim_state', t=received, session=packet['session'],
+                                 sim_time=packet['sim_time'], ff=low[0:4], quat=low[4:8], gyro=low[8:11],
+                                 vel_w=raw['base_lin_vel_w'], command=raw['command']))
+                except (ValueError, KeyError, TypeError):
+                    pass
             if recorder is None:
                 recent.append((received, payload))
             else:
@@ -115,11 +159,12 @@ def sim_worker(port, conn, total, rows, gaps):
 class SimLink:
     """부모 쪽 sim_worker 핸들."""
 
-    def __init__(self, port):
+    def __init__(self, port, ui_port=0):
         context = multiprocessing.get_context('spawn')  # ROS/스레드 시작 전에 깨끗한 프로세스로
         self.conn, child = context.Pipe()
         self.total, self.rows, self.gaps = (context.Value('q', 0, lock=False) for _ in range(3))
-        self.process = context.Process(target=sim_worker, args=(port, child, self.total, self.rows, self.gaps),
+        self.process = context.Process(target=sim_worker,
+                                       args=(port, child, self.total, self.rows, self.gaps, ui_port),
                                        daemon=True, name='record_session_sim')
         self.process.start()
         child.close()
@@ -259,6 +304,8 @@ def main():
     parser.add_argument('--host', help='원격 마이크 SSH 주소 (예: unitree@192.168.123.18). 생략하면 이 PC 마이크')
     parser.add_argument('--card', help='ALSA 카드 이름 (원격 기본 Microphone)')
     parser.add_argument('--device', help='ALSA 장치 전체 이름')
+    parser.add_argument('--ui-port', type=int, default=9921,
+                        help='마이크 dB UI(sh_folder/mic_db_ui.sh)에 실로봇/시뮬 상태를 넘길 UDP 포트 (0이면 안 보냄)')
     parser.add_argument('--low', default='/lowstate')
     parser.add_argument('--sport', default='/sportmodestate')
     parser.add_argument('--lowcmd', default='/lowcmd')
@@ -280,9 +327,10 @@ def main():
     except ImportError as exc:
         parser.error('ROS 2 / unitree_ros2 환경을 source하세요: ' + str(exc))
 
-    state = dict(take=None)
+    state = dict(take=None, command=None)  # command: R2가 마지막으로 보낸 정책 명령 (UI 전달용)
     counts = dict(ls=0, sp=0, lc=0, sim=0, cmd=0)
     quit_event = threading.Event()
+    ui = UiForward(args.ui_port)
 
     class Listener(Node):
         def __init__(self):
@@ -294,6 +342,13 @@ def main():
 
         def low(self, msg):
             counts['ls'] += 1
+            now = time.monotonic()
+            if ui.due(now):
+                imu, command = msg.imu_state, state['command']
+                ui.send(dict(kind='real_state', t=now, tick=msg.tick, ff=[int(v) for v in msg.foot_force],
+                             gyro=[float(v) for v in imu.gyroscope], rpy=[float(v) for v in imu.rpy],
+                             command=command and command[1], command_age=command and now - command[0],
+                             live=command and command[2]))
             take = state['take']
             if take is None:
                 return
@@ -330,10 +385,13 @@ def main():
             received = time.monotonic()
             counts['cmd'] += 1
             take = state['take']
-            if take is None:
+            if take is None and not ui.socket:
                 continue
             try:
                 p = json.loads(payload)
+                state['command'] = (received, [float(v) for v in p['velocity']], bool(p.get('live', True)))
+                if take is None:
+                    continue
                 take.add('cmd', (float(p['monotonic']), received, int(p['sequence']), p['velocity'],
                                  p.get('requested', p['velocity']), bool(p.get('live', True))))
             except (ValueError, KeyError, TypeError) as error:
@@ -357,7 +415,7 @@ def main():
     sim = None
     if args.sim_port:
         try:
-            sim = SimLink(args.sim_port)  # rclpy.init 전에 시작
+            sim = SimLink(args.sim_port, args.ui_port)  # rclpy.init 전에 시작
         except RuntimeError as error:
             parser.error('시뮬 UDP %d 수신 불가 (%s): 기존 sim_record.sh(S3)를 끄세요. '
                          '이 세션이 시뮬도 녹화합니다.' % (args.sim_port, error))
