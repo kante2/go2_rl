@@ -21,6 +21,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import torch
+import torch.nn.functional as F
 from scipy.io import wavfile
 
 from diffimpact_model import DiffImpact, FFT_SIZES, power_spec, spectral_terms, template_terms
@@ -36,9 +37,25 @@ FEATURE_SETS = {
     'kin': KIN + ['is_second'],                      # v5 와 같음
     'kin_grf': KIN + GRF + ['is_second'],
     'kin_grf_spread': KIN + GRF + ['pair_spread_ms'],  # 두 번째 발 여부 대신 두 발 간격 (동시 착지 효과용)
+    # 접촉력은 충격량 하나만: 상승폭과 충격량은 상관 0.94 라 함께 넣으면 가중치 부호가 반대로 갈려
+    # "부드럽게 착지하면 시끄럽다" 는 예측이 나옴 (kin_grf 에서 확인)
+    'kin_imp': KIN + ['log_grf_impulse20', 'is_second'],
+    # 발 속력(몸 기준 발 vz 와 중복, VIF 22) 제거 + 몸통 하강 속도 추가
+    'kin_body_imp': [k for k in KIN if k != 'foot_speed_pre'] + ['body_vz_pre', 'log_grf_impulse20', 'is_second'],
+    # Hertz 전체 식용: 발끝 유효 질량 추가 (phys_full 에서 m_eff 로 사용)
+    'kin_body_imp_meff': [k for k in KIN if k != 'foot_speed_pre'] + ['body_vz_pre', 'log_grf_impulse20', 'is_second', 'm_eff'],
 }
 FEATURES = FEATURE_SETS['kin']
 UNSCALED = ('is_second',)                            # 정규화하지 않는 특징
+
+
+def run_val_trials(run):
+    """실행의 검증 녹화 (metrics.json 의 val_trials). 기록이 없는 예전 실행은 기본 VAL_TRIALS."""
+    try:
+        v = json.loads((Path(run) / 'metrics.json').read_text()).get('val_trials')
+    except FileNotFoundError:
+        v = None
+    return [tuple(x) for x in v] if v else list(VAL_TRIALS)
 
 
 def run_data_dir(run):
@@ -48,9 +65,19 @@ def run_data_dir(run):
 
 
 def load_state(model, state):
-    """체크포인트 로드. 고정값인 STFT 창 버퍼(win*)가 없는 예전 체크포인트도 허용."""
+    """체크포인트 로드. 고정값인 STFT 창 버퍼(win*)가 없는 예전 체크포인트도 허용.
+    1차식 제거 전의 phys 체크포인트에 남은 feat_w (마스크로 모두 0) 와 feat_mask 는 버린다.
+    확률적 성분 제거 전의 체크포인트(stochastic=False 로 학습)에 남은 stoch_* 파라미터(학습 안 됨)도 버린다."""
+    state = {k: v for k, v in state.items() if not k.startswith('stoch_')}
+    if 'feat_w' in state:
+        w = state.pop('feat_w'); mk = state.pop('feat_mask', None)
+        if mk is None or bool((w * mk).abs().max() > 0):
+            raise RuntimeError('1차식 특징 가중치가 있는 체크포인트는 더 이상 지원하지 않음')
+    for k, nd in (('feat_b', 2), ('free_log_amp', 3)):                     # 대역 1개 체크포인트 → (…, 1)
+        if k in state and state[k].dim() == nd - 1:
+            state[k] = state[k].unsqueeze(-1)
     missing, unexpected = model.load_state_dict(state, strict=False)
-    bad = [k for k in missing if not k.startswith('win')] + list(unexpected)
+    bad = [k for k in missing if not k.startswith(('win', 'pulse_'))] + list(unexpected)
     if bad:
         raise RuntimeError(f'state_dict mismatch: {bad}')
     return model
@@ -86,9 +113,18 @@ def load_pairs(path, features=None):
                     foot_speed_pre=np.linalg.norm(pre, axis=1), foot_x=pos[:, 0], foot_y=pos[:, 1], foot_z=pos[:, 2],
                     cmd_vx=cmd[:, 0], cmd_vy=cmd[:, 1], cmd_wz=cmd[:, 2],
                     is_second=(d['td_offset_ms'][:, s] > 0).astype(float), pair_spread_ms=spread)
+        if 'body_vel' in d:                                       # 몸통 하강 속도: 반대 대각 입각 발 운동학 추정
+            other = np.where(np.char.startswith(d['diagonal'].astype(str), 'FR'), 1, 0)   # FR+RL 착지 → FL+RR 로 추정
+            cand['body_vz_pre'] = np.stack([d['body_vel'][rows, idx - k, other, 2] for k in range(1, 11)], 1).mean(1)
         if 'grf' in d:
             rise, impulse = grf_window_features(d['grf'][:, :, s, 2], idx)
+            peak = np.stack([d['grf'][rows, np.clip(idx + k, 0, len(t_ms) - 1), s, 2] for k in range(21)], 1).max(1)
+            qp_slot = 0.5 * (1 - np.exp(-np.maximum(peak - 50, 0) / 50)) + 0.5 * (1 - np.exp(-np.minimum(pre[:, 2], 0) ** 2 / 0.5))
+            qp = qp_slot / 2 if s == 0 else qp + qp_slot / 2          # QuietPaw 소음 비용 (두 발 평균)
             cand.update(log_grf_rise20=np.log(np.maximum(rise, 1.)), log_grf_impulse20=np.log(np.maximum(impulse, 1e-2)))
+        if 'm_eff' in features:                                    # 발끝 수직 유효 질량 [kg] (effective_mass.py 표)
+            from effective_mass import meff_lookup
+            cand['m_eff'] = meff_lookup(pos, d['leg_index'][:, s])
         for k, name in enumerate(features):
             feats[:, s, k] = cand[name]
     out = dict(td=(d['td_offset_ms'] / 1e3).astype(np.float32), legs=d['leg_index'].astype(np.int64),
@@ -99,6 +135,8 @@ def load_pairs(path, features=None):
         out['fs'] = int(d['fs'])
         out['post40'] = d['audio_post40_dbfs']
     out['pre'] = float(-t_ms[0]) / 1e3
+    if 'grf' in d:
+        out['qp'] = qp
     return out
 
 
@@ -143,13 +181,11 @@ def measured_noise(train_audio, pre, fs, motor_noise_path, cross=(700., 1400.)):
 
 
 def init_noise(model, audio, dev, fixed_log_psd=None):
-    """배경 소음: fixed_log_psd 가 있으면 그 값으로 고정 (학습 안 함). 없으면 학습 세트 파워 중앙값/ln2 로 시작해 학습.
-    확률적 충격음 스펙트럼 S(f) 는 학습 세트 중앙값으로 시작."""
+    """배경 소음: fixed_log_psd 가 있으면 그 값으로 고정 (학습 안 함). 없으면 학습 세트 파워 중앙값/ln2 로 시작해 학습."""
     with torch.no_grad():
         S = power_spec(torch.as_tensor(audio, device=dev), 2048, model.win2048)   # (B,1025,T)
         # 지수분포 중앙값 = ln2 × 평균 → 평균 파워로 환산
         med = S.permute(1, 0, 2).reshape(1025, -1).median(1).values / math.log(2) / model.win2048.pow(2).sum()
-        model.stoch_log_psd.copy_(torch.log(med + 1e-20))
         if fixed_log_psd is None:
             model.noise0.copy_(torch.log(med + 1e-20))
         else:
@@ -169,12 +205,15 @@ def calibrate(model, batch, idx=None, feats=None):
 
 def run_stage(model, data, dev, stage, steps, batch_size, lr, log_every=100, val=None):
     common = [p for n, p in model.named_parameters()
-              if p.requires_grad and not n.startswith(('free_', 'feat_', 'log_freq'))]
+              if p.requires_grad and not n.startswith(('free_', 'feat_', 'log_freq', 'phys_'))]
     groups = [dict(params=common, lr=lr), dict(params=[model.log_freq], lr=lr * .2)]
     if stage == 'free':
         groups.append(dict(params=[model.free_log_amp, model.free_jitter], lr=lr * 5))
     else:
-        groups.append(dict(params=[model.feat_w, model.feat_b], lr=lr * 2))
+        groups.append(dict(params=[model.feat_b], lr=lr * 2))
+        if True:
+            groups.append(dict(params=[model.phys_alpha_raw, model.phys_beta_raw, model.phys_logA0]
+                               + ([model.phys_logE] if model.amp_mode == 'phys_full' else []), lr=lr * 2))
     opt = torch.optim.Adam(groups)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=[g['lr'] for g in groups], total_steps=steps,
                                                 pct_start=.05, anneal_strategy='cos')
@@ -189,8 +228,6 @@ def run_stage(model, data, dev, stage, steps, batch_size, lr, log_every=100, val
         out = model(T['td'][idx], T['legs'][idx], idx if stage == 'free' else None, feats)
         is_div, lsd, sc = spectral_terms(out, T['audio'][idx], model)
         loss = is_div.mean() + 1e-3 * model.env_tail.pow(2).sum()
-        if stage == 'feat':
-            loss = loss + 1e-3 * model.feat_w.pow(2).sum()
         opt.zero_grad(set_to_none=True)
         loss.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 5.)
@@ -242,26 +279,58 @@ def dbfs_window(x, model, window=(0., .04)):
     return 10 * np.log10(np.mean(seg ** 2, 1) + 1e-20)
 
 
+def level_window(x, model, window=(0., .08), weighting='A'):
+    """창 안의 레벨 [dB re FS²] (A-가중 또는 무가중). 클립 전체에 가중 필터를 건 뒤 창을 자름."""
+    from diffimpact_model import a_weight_power
+    x = np.asarray(x, np.float64)
+    x = x - x.mean(1, keepdims=True)
+    if weighting == 'A':
+        f = np.fft.rfftfreq(x.shape[1], 1 / model.fs)
+        x = np.fft.irfft(np.fft.rfft(x, axis=1) * np.sqrt(a_weight_power(np.maximum(f, 1.))), n=x.shape[1], axis=1)
+    n0 = int(round((model.pre + window[0]) * model.fs)); n1 = int(round((model.pre + window[1]) * model.fs))
+    return 10 * np.log10(np.mean(x[:, n0:n1] ** 2, 1) + 1e-20)
+
+
+def predicted_level(model, samples, **kw):
+    """실현값 샘플마다 레벨 → 평균 (실측과 같은 통계)."""
+    return np.mean([level_window(x, model, **kw) for x in samples], 0)
+
+
+def within_spearman(x, y, groups):
+    """같은 녹화 안 순위 상관: 녹화 평균을 뺀 뒤 Spearman."""
+    from scipy.stats import spearmanr
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    gx = pd.Series(x).groupby(groups).transform('mean').values
+    gy = pd.Series(y).groupby(groups).transform('mean').values
+    return float(spearmanr(x - gx, y - gy)[0])
+
+
 def predicted_post40(model, samples):
     """착지 후 0~40 ms 예측 레벨 [dBFS]: 실현값 샘플마다 dB → 평균 (실측과 같은 통계)."""
     return np.mean([dbfs_window(x, model) for x in samples], 0)
 
 
 @torch.no_grad()
-def calibrate_level(model, data, dev, draws=8, iters=14, span=2.0):
-    """레벨 안정화: 학습 세트에서 착지 후 0~40 ms 예측 레벨의 평균 편향이 0 이 되도록
+def calibrate_level(model, data, dev, draws=8, iters=14, span=2.0, metric='A80'):
+    """레벨 안정화: 학습 세트에서 예측 레벨의 평균 편향이 0 이 되도록
+    (metric='A80': A-가중 0~80 ms (기본, 보상 정의) / 'post40': 무가중 0~40 ms (예전))
     모든 착지의 로그 충격 크기에 공통 상수 δ 를 더한다 (feat_b += δ, 파라미터 1개).
 
     IS 손실은 과소 예측 벌점이 커서 모델이 전반적으로 크게 예측하는 쪽으로 치우치고, 그 정도가 시드마다
     달라 (학습 편향 +0.5 ~ +2.3 dB) 검증 편향이 그대로 따라간다. 착지 간 상대 크기 순서는 바뀌지 않는다.
     실현값 샘플은 고정 시드(공통 난수)라 편향이 δ 에 대해 단조 → 이분법.
     """
-    real = dbfs_window(data['audio'], model)
+    lv = (lambda x: dbfs_window(x, model)) if metric == 'post40' else (lambda x: level_window(x, model))
+    real = lv(data['audio'])
     base = model.feat_b.detach().clone()
+    base_a0 = model.phys_logA0.detach().clone() if model.phys_on() else None
 
     def bias(delta):
         model.feat_b.copy_(base + delta)
-        return float(np.mean(predicted_post40(model, evaluate(model, data, dev, use_feats=True, draws=draws)['samples']) - real))
+        if base_a0 is not None:                                       # phys: A0 도 같이 → 전체 크기 공통 배율
+            model.phys_logA0.copy_(base_a0 + delta)
+        samples = evaluate(model, data, dev, use_feats=True, draws=draws)['samples']
+        return float(np.mean(np.mean([lv(x) for x in samples], 0) - real))
     before = bias(0.)
     lo, hi = -span, span
     for _ in range(iters):
@@ -272,7 +341,7 @@ def calibrate_level(model, data, dev, draws=8, iters=14, span=2.0):
             lo = mid
     delta = (lo + hi) / 2
     after = bias(delta)
-    return dict(delta_log_amp=float(delta), delta_db_impact=float(20 * delta / math.log(10)),
+    return dict(metric=metric, delta_log_amp=float(delta), delta_db_impact=float(20 * delta / math.log(10)),
                 train_bias_before_db=before, train_bias_after_db=after)
 
 
@@ -338,20 +407,20 @@ def figures(out, model, val, y_val, s_val, post_pred, sim_table):
     with torch.no_grad():
         h = model.modal_ir().cpu().numpy()
         f = np.fft.rfftfreq(8192, 1 / fs)
-        n0 = np.exp(model.noise0.cpu().numpy()); n1 = np.exp(model.stoch_log_psd.cpu().numpy())
+        n0 = np.exp(model.noise0.cpu().numpy())
         fn = np.linspace(0, fs / 2, len(n0))
-        env_t = np.linspace(-.02, .26, 300)
-        env = model.stoch_envelope(torch.as_tensor(env_t, dtype=torch.float32, device=model.noise0.device)).cpu().numpy()
+        tg = np.linspace(.3e-3, 20e-3, 100)
+        tau_now = model.tau().detach().cpu().numpy() * 1e3
     fig, ax = plt.subplots(1, 3, figsize=(18, 5))
     for i, leg in enumerate(LEGS):
         ax[0].semilogx(f[1:], 20 * np.log10(np.abs(np.fft.rfft(h[i], 8192))[1:] + 1e-12), lw=.8, label=leg)
     ax[0].set_title('modal response per leg |H(f)|'); ax[0].set_xlabel('Hz'); ax[0].legend()
-    ax[1].semilogx(fn[1:], 10 * np.log10(n0[1:]), label='background N0')
-    if model.stochastic:
-        g = np.exp(model.stoch_leg_gain.cpu().numpy())
-        ax[1].semilogx(fn[1:], 10 * np.log10(n1[1:] * env.max() * g.mean()), label='stochastic impact S(f) at peak (A=1, mean leg)')
+    ax[1].semilogx(fn[1:], 10 * np.log10(n0[1:]), label='background N0 (measured, fixed)')
     ax[1].set_title('PSD (per-sample variance density)'); ax[1].legend(); ax[1].set_xlabel('Hz')
-    ax[2].plot(env_t * 1e3, env); ax[2].set_title('stochastic impact envelope e(t - t_i)'); ax[2].set_xlabel('ms after impact')
+    for i, leg in enumerate(LEGS):
+        ax[2].bar(i, tau_now[i])
+    ax[2].set_xticks(range(4)); ax[2].set_xticklabels(LEGS); ax[2].set_ylabel('ms')
+    ax[2].set_title('contact time tau0 per leg (at v_ref)')
     for x in ax:
         x.grid(alpha=.3, which='both')
     fig.tight_layout(); fig.savefig(out / 'figures/learned_components.png', dpi=90); plt.close(fig)
@@ -396,13 +465,24 @@ def main():
     p.add_argument('--batch', type=int, default=48)
     p.add_argument('--lr', type=float, default=1e-2)
     p.add_argument('--seed', type=int, default=0)
-    p.add_argument('--no-stochastic', action='store_true', help='확률적 충격음 성분 없이 (원 DiffImpact 구성)')
     p.add_argument('--learn-noise', action='store_true', help='배경 소음을 학습 (기본: 측정값으로 고정)')
     p.add_argument('--motor-noise', type=Path, default=HERE / 'data/motor_noise/noise_chunks.npz')
     p.add_argument('--noise-data', type=Path, default=HERE / 'data/touchdown_w300_500hz/pairs_real.npz',
                    help='보행 중 착지 전 소음(1 kHz 이하) 추정용 세트. 짧은 창은 착지 전 구간이 짧아 300 ms 창 데이터를 씀')
-    p.add_argument('--feature-set', choices=sorted(FEATURE_SETS), default='kin_grf')
+    p.add_argument('--feature-set', choices=sorted(FEATURE_SETS), default='kin_body_imp')
     p.add_argument('--no-level-cal', action='store_true', help='학습 후 레벨 보정(학습 세트 평균 편향 0) 생략')
+    p.add_argument('--cal-metric', choices=('A80', 'post40'), default='A80', help='레벨 보정 기준 (A-가중 0~80 ms 가 보상 정의)')
+    p.add_argument('--val-trials', nargs='*', default=None,
+                   help='검증 녹화 "dataset/trial" 목록 (기본: real_sim 4개). 다른 데이터로 학습할 때 지정')
+    p.add_argument('--post-ms', type=float, default=None,
+                   help='착지 후 이 시간까지만 사용 (예: 30 → sport mode 재접촉 +30~40 ms 제외)')
+    p.add_argument('--phys-fix', type=float, nargs=2, default=(1.0, 0.2), metavar=('ALPHA', 'BETA'),
+                   help='phys: 지수 고정값 (기본 이론값 1, 0.2 = 충격량 ∝ v, Hertz τ ∝ v^-1/5)')
+    p.add_argument('--learn-exponents', action='store_true', help='phys: α, β 를 다리별로 학습 (α∈[0.5,1.5], β∈[0.05,0.35])')
+    p.add_argument('--foot-radius', type=float, default=0.022, help='phys_full: 발끝 반지름 R [m] (go2.xml 충돌 구)')
+    p.add_argument('--amp-mode', choices=('phys', 'phys_full'), default='phys',
+                   help='충격 크기·τ: phys = 충격량 ∝ v^α, τ ∝ v^-β (기본 이론값 고정), '
+                        'phys_full = Hertz 전체 식 (m_eff 특징·R·E*, --feature-set kin_body_imp_meff)')
     a = p.parse_args()
     torch.manual_seed(a.seed)
     dev = 'cuda' if torch.cuda.is_available() else 'cpu'
@@ -410,7 +490,13 @@ def main():
 
     global FEATURES
     FEATURES = FEATURE_SETS[a.feature_set]
+    global VAL_TRIALS
+    if a.val_trials is not None:
+        VAL_TRIALS = [tuple(v.split('/', 1)) for v in a.val_trials]
     real = load_pairs(a.data / 'pairs_real.npz')
+    if a.post_ms is not None:                                         # 창 줄이기: −pre ~ +post_ms
+        n_keep = int(round((real['pre'] + a.post_ms / 1e3) * real['fs']))
+        real['audio'] = real['audio'][:, :n_keep]
     is_val = np.array([(d, t) in VAL_TRIALS for d, t in zip(real['dataset'], real['trial'])])
     train, val = subset(real, ~is_val), subset(real, is_val)
     mu = train['feats'].reshape(-1, len(FEATURES)).mean(0)
@@ -428,10 +514,17 @@ def main():
     # ---- 단계 1: free
     clip_s = N / fs
     fft_sizes = (256, 512, 1024, 2048) if clip_s >= .2 else (128, 256, 512, 1024)
-    stoch_span = (-.01, clip_s - pre)
-    stoch_knots = int(round((stoch_span[1] - stoch_span[0]) / .01)) + 1          # 10 ms 간격
     model_cfg = dict(fs=fs, n_samples=N, pre=pre, n_modes=a.modes, n_free=len(train['td']), n_feat=len(FEATURES),
-                     stochastic=not a.no_stochastic, fft_sizes=fft_sizes, stoch_span=stoch_span, stoch_knots=stoch_knots)
+                     fft_sizes=fft_sizes)
+    if True:
+        pi = (FEATURES.index('foot_vz_pre'), FEATURES.index('body_vz_pre'))
+        model_cfg.update(amp_mode=a.amp_mode, phys_idx=pi, phys_mu=tuple(float(mu[k]) for k in pi),
+                         phys_sd=tuple(float(sd[k]) for k in pi))
+        if a.amp_mode == 'phys' and not a.learn_exponents:
+            model_cfg['phys_fix'] = tuple(a.phys_fix)
+        if a.amp_mode == 'phys_full':
+            k = FEATURES.index('m_eff')
+            model_cfg.update(meff_idx=k, meff_mu=float(mu[k]), meff_sd=float(sd[k]), foot_radius=a.foot_radius)
     print('model config:', model_cfg, flush=True)
     model = DiffImpact(seed=a.seed, **model_cfg).to(dev)
     noise_info = None
@@ -457,13 +550,32 @@ def main():
         for i in range(4):
             m = legs == i
             if m.any():
-                model.feat_b[i] = la[m].mean()
+                model.feat_b[i] = la[m].mean(0)
+        if model.amp_mode == 'phys_full':        # log c = 평균 로그 크기 − 평균 log(m_eff·v), E* 는 1단계 τ 에서 역산
+            v = model.contact_speed(T['feats']); me = model.eff_mass(T['feats'])
+            lme = torch.log(me * v)
+            tau0 = model.tau().detach()
+            for i in range(4):
+                m = legs == i
+                if m.any():
+                    model.feat_b[i] = la[m].mean(0) - lme[m].mean()
+                    model.phys_logA0[i] = model.feat_b[i, 0] + lme[m].mean() - 1.5
+                    # τ = 2.87 (m²/(R E*² v))^(1/5) → E* = sqrt(2.87^5 m² / (R τ^5 v))
+                    E = torch.sqrt(2.87 ** 5 * me[m].mean() ** 2 / (model.foot_radius * tau0[i] ** 5 * v[m].mean()))
+                    model.phys_logE[i] = torch.log(E)
+        else:                                                         # log m = 평균 로그 크기 − α·평균 log(v/v_ref), A0 는 그보다 작게
+            lv = torch.log(model.contact_speed(T['feats']) / model.v_ref)
+            for i in range(4):
+                m = legs == i
+                if m.any():
+                    model.feat_b[i] = la[m].mean(0) - lv[m].mean()
+                    model.phys_logA0[i] = model.feat_b[i, 0] - 1.5
     hist += run_stage(model, train, dev, 'feat', a.steps_feat, a.batch, a.lr * .3, val=val)
     torch.save(dict(state=model.state_dict(), feat_mu=mu, feat_sd=sd, features=FEATURES,
                     config=model_cfg), a.out / 'model_feat_raw.pt')
     level_cal = None
     if not a.no_level_cal:
-        level_cal = calibrate_level(model, train, dev)
+        level_cal = calibrate_level(model, train, dev, metric=a.cal_metric)
         print('level calibration:', level_cal, flush=True)
     torch.save(dict(state=model.state_dict(), feat_mu=mu, feat_sd=sd, features=FEATURES,
                     config=model_cfg, level_calibration=level_cal), a.out / 'model_feat.pt')
@@ -511,10 +623,16 @@ def main():
         learned=dict(
             tau_ms={l: float(v) * 1e3 for l, v in zip(LEGS, model.tau().detach().cpu())},
             shift_ms={l: float(v) * 1e3 for l, v in zip(LEGS, model.shift().detach().cpu())},
-            stoch_leg_gain={l: float(v) for l, v in zip(LEGS, model.stoch_leg_gain.detach().cpu())},
+            phys=dict(mode=model.amp_mode, v_ref=model.v_ref,
+                      E_star_MPa={l: float(v) / 1e6 for l, v in zip(LEGS, torch.exp(model.phys_logE).detach().cpu())}
+                      if model.amp_mode == 'phys_full' else None,
+                      alpha={l: float(v) for l, v in zip(LEGS, model.alpha().detach().cpu())},
+                      beta={l: float(v) for l, v in zip(LEGS, model.beta().detach().cpu())},
+                      logA0_minus_logm={l: float(a0 - b) for l, a0, b in zip(LEGS, model.phys_logA0.detach().cpu(),
+                                                                                model.feat_b.detach().cpu()[:, 0])})
+            ,
             free_jitter_ms_abs_median=float((8 * torch.tanh(model.free_jitter.detach()).abs()).median()),
-            feat_bias={l: float(v) for l, v in zip(LEGS, model.feat_b.detach().cpu())},
-            feat_weights={l: dict(zip(FEATURES, map(float, w))) for l, w in zip(LEGS, model.feat_w.detach().cpu())},
+            feat_bias={l: v.tolist() for l, v in zip(LEGS, model.feat_b.detach().cpu())},
             modes_hz_sorted=sorted(float(f) for f in model.freqs().detach().cpu())))
 
     # ---- 시뮬 착지에 적용 (같은 특징 정규화)
@@ -522,6 +640,8 @@ def main():
     sim_path = a.data / 'pairs_sim.npz'
     if sim_path.exists():
         sim = load_pairs(sim_path)
+        if a.post_ms is not None and 'audio' in sim:
+            sim['audio'] = sim['audio'][:, :real['audio'].shape[1]]
         sim['feats'] = ((sim['feats'] - mu) / sd).astype(np.float32)
         sim_eval = evaluate(model, sim, dev, use_feats=True, draws=8)
         sim_post = predicted_post40(model, sim_eval['samples'])
@@ -544,6 +664,24 @@ def main():
         metrics['sim_application'] = dict(
             per_recording_pearson_spearman=corr(sim_table.sim_pred_post40_median, sim_table.real_post40_median),
             median_bias_db=float((sim_table.sim_pred_post40_median - sim_table.real_post40_median).median()))
+    # ---- 보상 지표: A-가중 / 무가중 0~80 ms 레벨 (검증), QuietPaw 비용과 같은 녹화 안 순위 상관 비교
+    grp_val = np.char.add(val['dataset'], val['trial'])
+    reward_metric = {}
+    with torch.no_grad():
+        Tv = to_dev(val, dev)
+        out_v = model(Tv['td'], Tv['legs'], None, Tv['feats'], jitter=False)
+        for tag, wt in (('A80', 'A'), ('U80', None)):
+            real_l = level_window(val['audio'], model, weighting=wt)
+            pred_l = predicted_level(model, m_val['samples'], weighting=wt)
+            expect = 10 * np.log10(model.impact_energy(out_v, weighting=wt).cpu().numpy() + 1e-20)   # 보상에 쓰는 값
+            reward_metric[tag] = dict(
+                val_mae_db=float(np.abs(pred_l - real_l).mean()), val_bias_db=float((pred_l - real_l).mean()),
+                val_pearson=corr(pred_l, real_l)[0],
+                within_spearman_model_samples=within_spearman(pred_l, real_l, grp_val),
+                within_spearman_model_expected_impact=within_spearman(expect, real_l, grp_val),
+                within_spearman_quietpaw=within_spearman(val['qp'], real_l, grp_val) if 'qp' in val else None)
+    metrics['reward_metric'] = reward_metric
+    print('reward metric:', json.dumps(reward_metric, indent=1), flush=True)
     (a.out / 'metrics.json').write_text(json.dumps(metrics, indent=2, ensure_ascii=False) + '\n')
     figures(a.out, model, val, m_val['y'], m_val['samples'][0], post_pred, sim_table)
     print(json.dumps({k: metrics[k] for k in ('spectral', 'band_0_80ms_val', 'post40', 'learned')}, indent=1)[:6000])

@@ -45,6 +45,7 @@ OFF_DELTA = 4.
 RISE_DELTA = 2.
 MIN_SWING = 0.06
 MIN_STANCE = 0.04
+BOUNCE_GAP = 0.0            # >0: 착지 직후 이 시간보다 짧게 떨어졌다 다시 닿는 튐(bounce)은 같은 입각기로 (sport mode 뒷발)
 GROUP_WINDOW = 0.08
 PEAK_WINDOW = 0.03
 VEL_WINDOW = 0.01
@@ -58,9 +59,9 @@ def trial_key(path):
     return re.sub(r'_\d{8}_\d{6}(_sim)?$', '', path.stem)
 
 
-def find_pairs(data_root):
+def find_pairs(data_root, datasets=None):
     pairs = []
-    for folder, walk in DATASETS.items():
+    for folder, walk in (datasets or DATASETS).items():
         files = sorted((data_root / folder).glob('*.npz'))
         real = {trial_key(f): f for f in files if not f.stem.endswith('_sim')}
         sim = {trial_key(f): f for f in files if f.stem.endswith('_sim')}
@@ -98,6 +99,22 @@ def load(path, source):
     return d
 
 
+def command_of_meta(real):
+    """시뮬 짝이 없는 녹화(sport mode 등): 녹화 meta 의 명령 (vx, vy, vyaw). move_start~move_stop 사이에만 적용."""
+    try:
+        m = json.loads(str(real['meta']))
+        return [float(m.get('vx', 0.)), float(m.get('vy', 0.)), float(m.get('vyaw', 0.))]
+    except (KeyError, ValueError):
+        return [np.nan] * 3
+
+
+def moving_window(real):
+    lab = [str(x) for x in real.get('ev_label', [])]
+    if 'move_start' in lab and 'move_stop' in lab:
+        return float(real['ev_t'][lab.index('move_start')]), float(real['ev_t'][lab.index('move_stop')])
+    return -np.inf, np.inf
+
+
 def command_of(sim):
     if sim is None or 'sim_command' not in sim:
         return [np.nan] * 3
@@ -129,6 +146,23 @@ def foot_kinematics(d, model):
         vel.append(rot.apply(v))
         grf.append(rot.apply(f))
     return np.stack(pos, 1), np.stack(vel, 1), np.stack(grf, 1)   # (N,4,3) 각각
+
+
+def body_velocity(vel, contact):
+    """몸통 선속도 추정 (중력 정렬 좌표) — 대각 쌍별: (N, 2, 3), [0] = FR+RL 입각 발로, [1] = FL+RR 입각 발로.
+    입각 발은 미끄러지지 않는다고 보고 -평균(몸 기준 발 속도). 착지하는 쌍은 반대 대각 추정값을 쓴다.
+    입각 발이 없는 순간은 앞뒤로 보간. contact = 발 힘 센서 접촉 (N, 4)."""
+    out = []
+    for legs in ((0, 3), (1, 2)):
+        st = contact[:, legs]
+        n = st.sum(1)
+        v = -(vel[:, legs] * st[..., None]).sum(1) / np.maximum(n, 1)[:, None]
+        ok = n > 0
+        if ok.any() and not ok.all():
+            k = np.arange(len(v))
+            v = np.stack([np.interp(k, k[ok], v[ok, j]) for j in range(3)], 1)
+        out.append(v)
+    return np.stack(out, 1)
 
 
 def force_features(t, fz, t0, pre_mask, prefix):
@@ -169,6 +203,10 @@ def detect_leg(t, f, air):
         e = c
         while e < len(f) and f[e] >= off:
             e += 1
+            if e < len(f) and f[e] < off and BOUNCE_GAP > 0:
+                back = np.flatnonzero(f[e:] > on)
+                if len(back) and t[e + back[0]] - t[e] < BOUNCE_GAP:
+                    e = e + back[0]
         stance = t[min(e, len(t) - 1)] - t[j]
         if stance < MIN_STANCE:
             continue
@@ -280,10 +318,11 @@ def resample(t, y, grid):
     return np.stack([np.interp(grid, t, y[:, k]) for k in range(y.shape[1])], 1)
 
 
-def build_windows(d, table, source, pos, vel, grf, pre, post, audio_lag):
+def build_windows(d, table, source, pos, vel, grf, pre, post, audio_lag, air):
     t = d['t']
     grid_rel = np.arange(-pre, post, 1 / FS_GRID)
     ff = d['ls_ff'].astype(float)
+    body = body_velocity(vel, ff > air + ON_DELTA).reshape(len(t), 6)
     groups, kept = [], []
     for gid, g in table.groupby('group'):
         g0 = g.t_abs.min()
@@ -295,6 +334,7 @@ def build_windows(d, table, source, pos, vel, grf, pre, post, audio_lag):
                     foot_vel=resample(t, vel.reshape(len(t), 12), grid).reshape(-1, 4, 3).astype(np.float32),
                     foot_pos=resample(t, pos.reshape(len(t), 12), grid).reshape(-1, 4, 3).astype(np.float32),
                     grf=resample(t, grf.reshape(len(t), 12), grid).reshape(-1, 4, 3).astype(np.float32),
+                    body_vel=resample(t, body, grid).reshape(-1, 2, 3).astype(np.float32),     # 대각 쌍별 몸통 속도
                     td_offset_ms=np.full(4, np.nan, np.float32), td_mask=np.zeros(4, bool))
         for r in g.itertuples():
             i = LEGS.index(r.leg)
@@ -384,9 +424,16 @@ def main():
     p.add_argument('--audio-lag', type=float, default=0.0,
                    help='소리 클립을 이만큼 늦게 자름 [s] (기본 0 = 기록된 시계 그대로)')
     p.add_argument('--plots', action='store_true')
+    p.add_argument('--datasets', nargs='+', default=None,
+                   help='폴더:보행종류 목록 (기본: real_sim:lateral real_sim_straight:straight). 예: 1104_raw:sport')
+    p.add_argument('--audio-lag-file', type=Path, default=None,
+                   help='녹화별 소리 지연 JSON {"폴더/녹화": 초} — --audio-lag 대신 녹화마다 적용 (sync_audio.py 출력)')
     p.add_argument('--real-rate', type=float, default=200,
                    help='실로봇 lowstate 를 이 주기[Hz]로 줄여 사용 (예: 200 = MuJoCo 물리 스텝). 0 = 원본 약 500 Hz')
+    p.add_argument('--bounce-gap', type=float, default=0.0, help='착지 직후 튐 허용 시간 [s] (sport mode 뒷발: 0.03)')
     a = p.parse_args()
+    global BOUNCE_GAP
+    BOUNCE_GAP = a.bounce_gap
     a.out.mkdir(parents=True, exist_ok=True)
     if a.plots:
         (a.out / 'figures').mkdir(exist_ok=True)
@@ -397,18 +444,23 @@ def main():
     summary = dict(settings=dict(on_delta=ON_DELTA, off_delta=OFF_DELTA, rise_delta=RISE_DELTA,
                                  min_swing_s=MIN_SWING, min_stance_s=MIN_STANCE,
                                  group_window_s=GROUP_WINDOW, peak_window_s=PEAK_WINDOW,
-                                 vel_window_s=VEL_WINDOW, pre_s=a.pre, post_s=a.post,
+                                 vel_window_s=VEL_WINDOW, bounce_gap_s=a.bounce_gap, pre_s=a.pre, post_s=a.post,
                                  audio_lag_applied_s=a.audio_lag, grid_hz=FS_GRID, legs=LEGS,
                                  real_rate_hz=a.real_rate or 'native (~500)',
                                  sim_air=SIM_AIR.tolist()),
                    trials=[])
-    for pair in find_pairs(a.data_root):
+    datasets = dict(x.split(':') for x in a.datasets) if a.datasets else None
+    lag_map = json.loads(a.audio_lag_file.read_text()) if a.audio_lag_file else {}
+    for pair in find_pairs(a.data_root, datasets):
         real = load(pair['real'], 'real') if pair['real'] else None
         if real is not None and a.real_rate:
             real = downsample_hold(real, a.real_rate)
         sim = load(pair['sim'], 'sim') if pair['sim'] else None
         cmd = command_of(sim)
-        info = dict(dataset=pair['dataset'], walk=pair['walk'], trial=pair['trial'],
+        if sim is None and real is not None:
+            cmd = command_of_meta(real)
+        audio_lag = float(lag_map.get(f"{pair['dataset']}/{pair['trial']}", a.audio_lag))
+        info = dict(audio_lag_s=audio_lag, dataset=pair['dataset'], walk=pair['walk'], trial=pair['trial'],
                     real_file=pair['real'].name if pair['real'] else None,
                     sim_file=pair['sim'].name if pair['sim'] else None,
                     cmd_vx=cmd[0], cmd_vy=cmd[1], cmd_wz=cmd[2])
@@ -429,7 +481,13 @@ def main():
                 for k, name in enumerate(('vx', 'vy', 'wz')):
                     tab[f'cmd_{name}_at_td'] = np.interp(tab.t_abs, sim['ls_t'], sim['sim_command'][:, k],
                                                          left=np.nan, right=np.nan)
-            groups, kept = build_windows(d, tab, source, pos, vel, grf, a.pre, a.post, a.audio_lag)
+            if sim is None and source == 'real':
+                # 시뮬 짝 없음: 녹화 meta 명령을 이동 구간에만 (앞뒤 정지 구간은 0)
+                t0m, t1m = moving_window(d)
+                on = ((tab.t_abs >= t0m) & (tab.t_abs <= t1m)).to_numpy()
+                for k, name in enumerate(('vx', 'vy', 'wz')):
+                    tab[f'cmd_{name}_at_td'] = np.where(on, cmd[k], 0.)
+            groups, kept = build_windows(d, tab, source, pos, vel, grf, a.pre, a.post, audio_lag, air)
             if source == 'real' and groups:
                 lag, lags, xc = clip_envelope_onset([g['audio'] for g in groups], int(d['fs']), a.pre)
             tab['in_impacts_npz'] = tab.group.isin(kept)
@@ -464,6 +522,8 @@ def main():
                        sim if 'sim' in res else None, res.get('sim', (pd.DataFrame(columns=['t_abs', 'leg']),))[0], lag, lags, xc)
 
     for source in ('real', 'sim'):
+        if not tables[source]:
+            continue
         tab = pd.concat(tables[source], ignore_index=True)
         tab.to_csv(a.out / f'touchdowns_{source}.csv', index=False, float_format='%.10g')
         arrays = stack_groups(windows[source])

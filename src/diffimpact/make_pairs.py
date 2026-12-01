@@ -93,7 +93,7 @@ def pair_arrays(npz, table):
     )
     if 'force_vec' in npz:
         out['force_vec'] = npz['force_vec'][sel][rows, :, li].transpose(0, 2, 1, 3)
-    for k in ('audio', 'audio_pre_dbfs', 'audio_post40_dbfs', 'cmd', 'cmd_at_td',
+    for k in ('body_vel', 'audio', 'audio_pre_dbfs', 'audio_post40_dbfs', 'cmd', 'cmd_at_td',
               'trial', 'dataset', 'walk', 'group', 't0_abs', 't0_rel'):
         if k in npz:
             out[k] = npz[k][sel]
@@ -111,6 +111,8 @@ def main():
     a = p.parse_args()
     summary = {}
     for source in ('real', 'sim'):
+        if not (a.dir / f'touchdowns_{source}.csv').exists():
+            continue
         td = pd.read_csv(a.dir / f'touchdowns_{source}.csv')
         table, dropped = pair_table(td)
         with np.load(a.dir / f'impacts_{source}.npz', allow_pickle=False) as z:
