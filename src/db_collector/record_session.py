@@ -18,6 +18,9 @@ N은 <dir>의 같은 <base> 파일을 보고 자동으로 매긴다. 시각은 �
 
 마이크 dB UI(sh_folder/mic_db_ui.sh)에는 실로봇(/lowstate 발 접촉력·IMU, R2 명령)과 시뮬 상태를
 UDP --ui-port 9921로 최대 50 Hz씩 넘긴다 (녹화 여부와 무관, 실패해도 무시, 0이면 끔). UI가 DDS에 붙지 않게 하려는 것이다.
+녹화하지 않는 동안에도 마이크를 <dir>/.live_monitor_xxxx/audio.raw에 계속 받아 UI가 실시간 dB를 보여준다
+(마이크는 한 프로그램만 열 수 있어 Enter 때 이 모니터를 멈추고 녹화가 마이크를 넘겨받는다, 5분마다 새 파일, 저장 안 함;
+--no-live-mic이면 끔).
 
 시뮬 수신·저장은 별도 프로세스(sim_worker)에서 한다. 같은 프로세스의 스레드로 받으면 ROS 콜백
 (초당 ~1700개)과 GIL을 나눠 200 Hz를 못 따라가고 (2026-11-26 확인: 0.57배), 시뮬 파일이 잘린다.
@@ -156,6 +159,60 @@ def sim_worker(port, conn, total, rows, gaps, ui_port=0):
         receiver.close()
 
 
+LIVE_PREFIX = '.live_monitor_'   # live_db/server.py FollowSource와 같은 이름
+LIVE_ROTATE_S = 300.0            # 모니터 파일을 이 주기로 새로 만든다 (48 kHz S16 ≈ 5.8 MB/분)
+LIVE_RETRY_S = 2.0
+
+
+class LiveMonitor:
+    """녹화하지 않을 때 마이크를 임시 파일로 계속 받아 마이크 dB UI가 실시간 값을 보이게 한다 (저장 안 함)."""
+
+    def __init__(self, directory, host, device):
+        self.directory, self.host, self.device = directory, host, device
+        self.audio = self.folder = None
+        self.started = self.next_try = 0.0
+        self.warned = False
+        for old in directory.glob(LIVE_PREFIX + '*'):  # 이전 세션이 남긴 것
+            shutil.rmtree(old, ignore_errors=True)
+
+    def tick(self, now):
+        """대기 중 메인 루프에서 주기적으로 호출: 꺼졌으면 다시 켜고, 오래되면 새 파일로 바꾼다."""
+        audio = self.audio
+        if audio is not None:
+            dead = audio.proc.poll() is not None or not audio.thread.is_alive()
+            if dead and not self.warned:
+                self.warned = True
+                print('!! 실시간 마이크 모니터 끊김 (재시도): %s' % (audio.error or 'arecord 종료'), flush=True)
+            if not dead and now - self.started < LIVE_ROTATE_S:
+                return
+            self.stop()
+        if now < self.next_try:
+            return
+        self.next_try = now + LIVE_RETRY_S
+        try:
+            self.folder = Path(tempfile.mkdtemp(prefix=LIVE_PREFIX, dir=self.directory))
+            self.audio = RemoteAudio(self.host, self.device, self.folder)
+            self.audio.start()
+            self.started = now
+        except Exception as error:  # noqa: BLE001
+            print('!! 실시간 마이크 모니터 시작 실패: %s' % error, flush=True)
+            self.stop()
+
+    def stop(self):
+        """녹화 시작 전(마이크 넘겨주기)과 종료 때 호출. 마이크가 풀릴 때까지 기다린다."""
+        audio, folder = self.audio, self.folder
+        self.audio = self.folder = None
+        if audio is not None:
+            if audio.samples:
+                self.warned = False
+            try:
+                audio.stop()
+            except Exception as error:  # noqa: BLE001
+                print('!! 실시간 마이크 모니터 종료 오류: %s' % error, flush=True)
+        if folder is not None:
+            shutil.rmtree(folder, ignore_errors=True)
+
+
 class SimLink:
     """부모 쪽 sim_worker 핸들."""
 
@@ -225,9 +282,26 @@ class Take:
         self.closed = False
         self.started = time.monotonic()
         self.audio_ok = None
+        self.audio_retries = 0
         self.events = [(self.started, 'move_start')]
         if self.sim:
             self.sim.start(self.sim_path, self.started)
+        self.audio.start()
+
+    def audio_dead(self):
+        return bool(self.audio.error) or not self.audio.thread.is_alive() or self.audio.proc.poll() is not None
+
+    def retry_audio(self):
+        """마이크를 아직 못 열었을 때 (실시간 모니터가 막 놓은 직후 'Device or resource busy') 다시 연다."""
+        try:
+            self.audio.stop()
+        except Exception:  # noqa: BLE001
+            pass
+        error = self.audio.error.strip().splitlines()
+        self.audio_retries += 1
+        print('  마이크 다시 여는 중 (%d): %s' % (self.audio_retries, error[-1] if error else 'arecord 종료'), flush=True)
+        time.sleep(0.3)
+        self.audio = RemoteAudio(self.args.host, self.device, self.tmp)
         self.audio.start()
 
     def add(self, stream, row):
@@ -289,7 +363,9 @@ class Take:
                 print('!! 시뮬 수신 없음: terminal2_simulation.sh를 --state-port %d로 실행했는지 확인'
                       % a.sim_port, flush=True)
         if not self.audio.samples or not self.streams['ls'].count or reason.startswith('error'):
-            print('!! 불완전한 기록입니다 (오디오/lowstate 확인).', file=sys.stderr, flush=True)
+            print('!! 불완전한 기록입니다 (오디오/lowstate 확인).%s' % (
+                ' 오디오 오류: ' + self.audio.error.strip().splitlines()[-1] if self.audio.error.strip() else ''),
+                file=sys.stderr, flush=True)
 
 
 def main():
@@ -306,6 +382,8 @@ def main():
     parser.add_argument('--device', help='ALSA 장치 전체 이름')
     parser.add_argument('--ui-port', type=int, default=9921,
                         help='마이크 dB UI(sh_folder/mic_db_ui.sh)에 실로봇/시뮬 상태를 넘길 UDP 포트 (0이면 안 보냄)')
+    parser.add_argument('--no-live-mic', action='store_true',
+                        help='녹화하지 않을 때 마이크를 열어 두지 않음 (UI 실시간 dB는 녹화 중에만 나옴)')
     parser.add_argument('--low', default='/lowstate')
     parser.add_argument('--sport', default='/sportmodestate')
     parser.add_argument('--lowcmd', default='/lowcmd')
@@ -431,6 +509,7 @@ def main():
         thread.start()
     handlers = {sig: signal.signal(sig, on_signal) for sig in (signal.SIGINT, signal.SIGTERM)}
     terminal = termios.tcgetattr(sys.stdin.fileno())
+    live = None if args.no_live_mic else LiveMonitor(directory, args.host, device)
 
     def prompt():
         print('\n대기 중 | 다음: %s_v%d | Enter: 녹화 시작%s | q: 종료' % (
@@ -462,6 +541,8 @@ def main():
                 if key in (b'q', b'Q'):
                     break
                 if key in (b'\n', b'\r'):
+                    if live:
+                        live.stop()  # 마이크를 녹화에 넘긴다
                     try:
                         state['take'] = take = Take(directory, base, args, device, sim)
                     except Exception as error:
@@ -472,6 +553,8 @@ def main():
                         take.prefix.name, ' (%g초 후 자동 저장)' % args.duration if args.duration else ''),
                         flush=True)
                     next_status = now + 1
+                elif live:
+                    live.tick(now)
                 continue
             reason = None
             if key in (b'q', b'Q'):
@@ -482,8 +565,12 @@ def main():
             if take.audio_ok is None and take.audio.first.is_set():
                 take.audio_ok = now
                 take.events.append((now, 'audio_ok'))
+            if (reason is None and take.audio_ok is None and not take.audio.samples and take.audio_dead()
+                    and take.audio_retries < 10 and now - take.started < 8):
+                take.retry_audio()
+                continue
             if reason is None:
-                if take.audio.error or not take.audio.thread.is_alive() or take.audio.proc.poll() is not None:
+                if take.audio_dead():
                     reason = 'error: SSH/오디오 스트림 종료: ' + take.audio.error
                 elif take.audio_ok is None and now - take.started > 10:
                     reason = 'error: 10초 동안 오디오 수신 없음'
@@ -504,6 +591,8 @@ def main():
             take.finish('signal')
     finally:
         quit_event.set()
+        if live:
+            live.stop()
         termios.tcsetattr(sys.stdin.fileno(), termios.TCSADRAIN, terminal)
         for sig, handler in handlers.items():
             signal.signal(sig, handler)

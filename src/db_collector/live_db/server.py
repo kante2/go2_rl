@@ -64,7 +64,7 @@ class Meter:
         self.target_db = target_db
         self.history = deque(maxlen=int(HISTORY_S / 0.1))  # (monotonic, power)
         self.takes = deque(maxlen=12)
-        self.status = '시작 중'
+        self.status = 'Starting'
         self.take_name = None
         self._restart()
         self.reset_segment()
@@ -111,7 +111,8 @@ class Meter:
                     self.history.append((start + (now - start) * (i + 1) / len(rows), power))
                     self.segment_power += power
                     self.segment_blocks += 1
-                self.status = '수신 중'
+                if not self.status.startswith(('Recording', 'Live')):
+                    self.status = 'Receiving'
 
     def finish_take(self):
         with self.lock:
@@ -128,9 +129,9 @@ class Meter:
             now = time.monotonic()
             recent = [p for t, p in self.history if now - t <= BACKGROUND_MEASURE_S]
             if len(recent) < 0.8 * BACKGROUND_MEASURE_S / 0.1:
-                return False, '최근 %.0f초 데이터가 부족합니다' % BACKGROUND_MEASURE_S
+                return False, 'Not enough data in the last %.0f s' % BACKGROUND_MEASURE_S
             self.background_db = round(levels.power_db(float(np.mean(recent))), 2)
-            return True, '배경 = %.1f dB' % self.background_db
+            return True, 'Background = %.1f dB' % self.background_db
 
     def set_background(self, value):
         with self.lock:
@@ -195,9 +196,9 @@ class MicSource(threading.Thread):
             'trap - HUP INT TERM EXIT; exit "$status"')
 
     def run(self):
-        where = self.host or '이 PC'
+        where = self.host or 'this PC'
         while not self.stopped.is_set():
-            self.meter.restart('마이크 연결 중 (%s, %s)' % (where, self.device))
+            self.meter.restart('Connecting mic (%s, %s)' % (where, self.device))
             command = self.local if self.host is None else [
                 'ssh', '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', '-o', 'Compression=no',
                 '-o', 'ServerAliveInterval=2', '-o', 'ServerAliveCountMax=3', self.host, self.remote]
@@ -217,7 +218,7 @@ class MicSource(threading.Thread):
             finally:
                 self.close_proc()
             if not self.stopped.is_set():
-                self.meter.restart('마이크 끊김: %s — 2초 뒤 재연결' % reason[:160])
+                self.meter.restart('Mic disconnected: %s — reconnecting in 2 s' % reason[:160])
                 self.stopped.wait(2.0)
 
     def close_proc(self):
@@ -232,6 +233,10 @@ class MicSource(threading.Thread):
     def stop(self):
         self.stopped.set()
         self.close_proc()
+
+
+LIVE_PREFIX = '.live_monitor_'        # record_session.py LiveMonitor (녹화 대기 중 실시간 마이크)
+LIVE_CATCHUP_BYTES = 2 * levels.FS      # 모니터 파일은 끝에서 1초(int16) 전부터 읽는다
 
 
 class FollowSource(threading.Thread):
@@ -259,18 +264,29 @@ class FollowSource(threading.Thread):
         return max(found)[1] if found else None
 
     def run(self):
-        self.meter.restart('녹화 대기 중 — record_session.sh에서 Enter (폴더: %s)' % self.directory)
+        idle_status = 'Waiting — is record_session.sh (R4) running? (folder: %s)' % self.directory
+        self.meter.restart(idle_status)
+        last = None
         while not self.stopped.is_set():
             audio = self.newest_take()
             if audio is None:
+                if last is not None:
+                    self.meter.restart(idle_status)
+                    last = None
                 self.stopped.wait(0.1)
                 continue
-            name = self.take_name(audio.parent)
-            self.meter.restart('녹화 중: %s' % name)
-            self.meter.reset_segment()
+            live = audio.parent.name.startswith(LIVE_PREFIX)
+            name = None if live else self.take_name(audio.parent)
+            if live:
+                self.meter.restart('Live (not recording) — press Enter in R4 to record')
+            else:
+                self.meter.restart('Recording: %s' % name)
+                self.meter.reset_segment()
             self.meter.take_name = name
+            last = audio
             try:
                 with audio.open('rb') as file:
+                    file.seek(max(0, file.seek(0, 2) - LIVE_CATCHUP_BYTES) & ~1 if live else 0)
                     idle = 0.0
                     while not self.stopped.is_set():
                         data = file.read(65536)
@@ -285,8 +301,9 @@ class FollowSource(threading.Thread):
                         idle += 0.05
             except FileNotFoundError:
                 pass
-            self.meter.finish_take()
-            self.meter.restart('녹화 대기 중 — 마지막 녹화: %s' % name)
+            if name:
+                self.meter.finish_take()
+                self.meter.restart('Recording finished: %s' % name)
 
     def stop(self):
         self.stopped.set()
@@ -334,7 +351,7 @@ class RobotStates(threading.Thread):
         try:
             receiver.bind(('127.0.0.1', self.port))
         except OSError as error:
-            self.error = 'UDP %d 사용 중: %s' % (self.port, error)
+            self.error = 'UDP %d in use: %s' % (self.port, error)
             return
         receiver.settimeout(0.2)
         while not self.stopped.is_set():

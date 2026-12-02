@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="ko">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>마이크 소음 dB</title>
+<title>Mic noise dB</title>
 <style>
   :root {
     --bg: #f6f7f9; --card: #ffffff; --ink: #1d2330; --muted: #6b7280; --line: #e3e6eb;
@@ -69,35 +69,35 @@
 <body>
 <main>
   <header>
-    <h1>마이크 소음</h1>
+    <h1>Mic noise</h1>
     <span class="badge" id="mode">—</span>
-    <span id="status">연결 중…</span>
+    <span id="status">Connecting…</span>
   </header>
 
   <section class="tiles">
     <div class="card">
-      <div class="label">로봇 소음 · 최근 1초 (배경 제외, TARGET_DB 단위)</div>
+      <div class="label">Robot noise · last 1 s (background removed, TARGET_DB units)</div>
       <div class="value"><span id="robot">—</span><span class="unit">dB</span></div>
       <div class="delta" id="delta">&nbsp;</div>
     </div>
     <div class="card">
-      <div class="label">전체 레벨 · 최근 1초 (A-가중)</div>
+      <div class="label">Total level · last 1 s (A-weighted)</div>
       <div class="value"><span id="total">—</span><span class="unit">dB FS²</span></div>
       <div class="note" id="bgnote">&nbsp;</div>
     </div>
     <div class="card">
-      <div class="label">음압 (근사, ±1~3 dB)</div>
+      <div class="label">Sound pressure (approx., ±1–3 dB)</div>
       <div class="value"><span id="spl">—</span><span class="unit">dBA</span></div>
-      <div class="note">UMIK-1 잠정 보정 +118 dB</div>
+      <div class="note">UMIK-1 provisional calibration +118 dB</div>
     </div>
   </section>
 
   <section class="card">
     <canvas id="chart"></canvas>
     <div class="legend">
-      <span><i style="border-color:var(--robot)"></i>로봇 소음 (1초 평균)</span>
-      <span><i style="border-color:var(--target);border-top-style:dashed"></i>목표 TARGET_DB</span>
-      <span><i style="border-color:var(--bgref);border-top-style:dotted"></i>배경과 같은 크기 (전체 = 배경 +3 dB)</span>
+      <span><i style="border-color:var(--robot)"></i>Robot noise (1 s avg)</span>
+      <span><i style="border-color:var(--target);border-top-style:dashed"></i>Target TARGET_DB</span>
+      <span><i style="border-color:var(--bgref);border-top-style:dotted"></i>Equal to background (total = background +3 dB)</span>
     </div>
   </section>
 
@@ -108,44 +108,44 @@
 
   <section class="grid2">
     <div class="card">
-      <div class="label" id="seglabel">구간 평균</div>
+      <div class="label" id="seglabel">Segment average</div>
       <div class="value" style="font-size:30px"><span id="segrobot">—</span><span class="unit">dB</span></div>
       <div class="note" id="segnote">&nbsp;</div>
-      <div class="row" style="margin-top:8px"><button id="reset">구간 다시 시작</button></div>
+      <div class="row" style="margin-top:8px"><button id="reset">Restart segment</button></div>
     </div>
     <div class="card">
-      <div class="label">설정</div>
+      <div class="label">Settings</div>
       <div class="row" style="margin-top:6px">
-        목표 <input id="target" type="number" step="0.1" placeholder="없음"> dB
-        <button id="settarget">적용</button>
-        <span class="note">학습 범위 −58.2 ~ −45.2</span>
+        Target <input id="target" type="number" step="0.1" placeholder="none"> dB
+        <button id="settarget">Apply</button>
+        <span class="note">Trained range −58.2 to −45.2</span>
       </div>
       <div class="row" style="margin-top:10px">
-        <button id="measure">배경 측정 (최근 5초)</button>
-        <button id="defaultbg">학습 기준 배경 (−63.2)</button>
+        <button id="measure">Measure background (last 5 s)</button>
+        <button id="defaultbg">Training background (−63.2)</button>
       </div>
-      <div class="note" style="margin-top:6px">배경 측정은 로봇이 모터를 켠 채 서 있을 때 누르세요.</div>
+      <div class="note" style="margin-top:6px">Measure the background while the robot stands with motors on.</div>
       <div id="msg">&nbsp;</div>
     </div>
   </section>
 
   <section class="card" id="takescard" hidden>
-    <div class="label">녹화별 평균 (record_session.sh)</div>
+    <div class="label">Per-recording averages (record_session.sh)</div>
     <table>
-      <thead><tr><th>녹화</th><th>길이</th><th>로봇 소음</th><th>목표</th><th>차이</th><th>전체 레벨</th></tr></thead>
+      <thead><tr><th>Recording</th><th>Length</th><th>Robot noise</th><th>Target</th><th>Diff</th><th>Total level</th></tr></thead>
       <tbody id="takes"></tbody>
     </table>
   </section>
 
   <p class="note">
-    로봇 소음 = 10·log10(전체 파워 − 배경 파워) + 11.0 dB (소음 모델 80 ms 창 환산). 학습의 목표 dB(TARGET_DB)와 같은 단위입니다.
-    배경과 같으면 −52.2 dB, 가장 조용한 목표 −58.2 dB는 전체 소리가 배경보다 1 dB 큰 정도입니다.
-    값이 배경 이하이면 "배경 이하"로 표시합니다.
+    Robot noise = 10·log10(total power − background power) + 11.0 dB (80 ms noise-model window). Same units as the training target dB (TARGET_DB).
+    Equal to the background is −52.2 dB; the quietest target, −58.2 dB, means the total is about 1 dB above the background.
+    Values at or below the background show as "below bg".
   </p>
   <p class="note">
-    로봇 상태는 record_session.sh가 넘겨줄 때 표시됩니다 (UDP 9921, 이 UI는 ROS/DDS에 붙지 않아 R2에 영향이 없습니다).
-    발 접촉력: 실로봇은 /lowstate foot_force 원시값, 시뮬은 |접촉력| [N] + 실로봇 공중 값(8~12)으로 같은 눈금에 맞춘 값입니다.
-    실로봇은 RL 제어 중 /sportmodestate가 비어 있어 선속도(vx, vy) 측정값이 없습니다 — 명령값과 IMU 각속도만 표시합니다.
+    Robot state is shown while record_session.sh forwards it (UDP 9921). This UI does not join ROS/DDS, so it cannot affect R2.
+    Foot force: real = raw /lowstate foot_force; sim = |contact force| [N] + the real robot's airborne value (8–12), on the same scale.
+    Under RL control the real /sportmodestate is empty, so there is no measured linear velocity (vx, vy); only commands and IMU angular rate are shown.
   </p>
 </main>
 <script>
@@ -160,7 +160,7 @@ async function post(path, body) {
 }
 $('reset').onclick = () => post('/reset');
 $('measure').onclick = async () => { $('msg').textContent = (await post('/background/measure')).message; };
-$('defaultbg').onclick = async () => { await post('/background/default'); $('msg').textContent = '배경 = −63.2 dB (학습 기준)'; };
+$('defaultbg').onclick = async () => { await post('/background/default'); $('msg').textContent = 'Background = −63.2 dB (training)'; };
 $('target').onfocus = () => editingTarget = true;
 $('target').onblur = () => editingTarget = false;
 $('settarget').onclick = async () => {
@@ -172,37 +172,37 @@ $('settarget').onclick = async () => {
 function deltaText(robot, target) {
   if (target === null || target === undefined || robot === null) return ['&nbsp;', ''];
   const d = robot - target;
-  return [`목표 ${target.toFixed(1)} dB 대비 ${d >= 0 ? '+' : ''}${d.toFixed(1)} dB ${d <= 0 ? '(목표 이하)' : '(목표 초과)'}`,
+  return [`${d >= 0 ? '+' : ''}${d.toFixed(1)} dB vs target ${target.toFixed(1)} dB ${d <= 0 ? '(below target)' : '(above target)'}`,
           d <= 0 ? 'good' : 'bad'];
 }
 
 function render(s) {
-  $('mode').textContent = s.mode === 'follow' ? '녹화 따라 읽기' : '마이크 직접';
+  $('mode').textContent = s.mode === 'follow' ? 'Following recordings' : 'Direct mic';
   $('status').textContent = s.status;
   $('status').className = s.fresh || s.mode === 'follow' ? '' : 'stale';
   const robot = s.live.robot_db;
-  $('robot').textContent = s.live.total_db === null ? '—' : robot === null ? '배경 이하' : robot.toFixed(1);
+  $('robot').textContent = s.live.total_db === null ? '—' : robot === null ? 'below bg' : robot.toFixed(1);
   const [dt, dc] = deltaText(robot, s.target_db);
   $('delta').innerHTML = dt; $('delta').className = 'delta ' + dc;
   $('total').textContent = fmt(s.live.total_db);
   $('spl').textContent = fmt(s.live.spl_dba);
-  $('bgnote').textContent = `배경 ${s.background_db.toFixed(1)} dB` +
-    (s.live.total_db !== null ? ` · 배경 대비 ${(s.live.total_db - s.background_db >= 0 ? '+' : '')}${(s.live.total_db - s.background_db).toFixed(1)} dB` : '');
-  $('seglabel').textContent = s.take ? `현재 녹화 평균 · ${s.take}` : '구간 평균 (다시 시작 이후)';
-  $('segrobot').textContent = s.segment.total_db === null ? '—' : s.segment.robot_db === null ? '배경 이하' : s.segment.robot_db.toFixed(1);
+  $('bgnote').textContent = `Background ${s.background_db.toFixed(1)} dB` +
+    (s.live.total_db !== null ? ` · vs background ${(s.live.total_db - s.background_db >= 0 ? '+' : '')}${(s.live.total_db - s.background_db).toFixed(1)} dB` : '');
+  $('seglabel').textContent = s.take ? `Current recording avg · ${s.take}` : 'Segment average (since restart)';
+  $('segrobot').textContent = s.segment.total_db === null ? '—' : s.segment.robot_db === null ? 'below bg' : s.segment.robot_db.toFixed(1);
   const [sdt] = deltaText(s.segment.robot_db, s.target_db);
-  $('segnote').innerHTML = `${s.segment.duration.toFixed(1)}초 · 전체 ${fmt(s.segment.total_db)} dB` +
+  $('segnote').innerHTML = `${s.segment.duration.toFixed(1)} s · total ${fmt(s.segment.total_db)} dB` +
     (sdt !== '&nbsp;' ? ' · ' + sdt : '');
   if (!editingTarget) $('target').value = s.target_db === null ? '' : s.target_db;
   $('takescard').hidden = s.mode !== 'follow' && !s.takes.length;
   $('takes').innerHTML = s.takes.map(t => {
     const d = t.robot_db !== null && t.target_db !== null ? t.robot_db - t.target_db : null;
-    return `<tr><td>${t.name}</td><td>${t.duration.toFixed(1)}초</td>` +
-      `<td>${t.robot_db === null ? '배경 이하' : t.robot_db.toFixed(1) + ' dB'}</td>` +
+    return `<tr><td>${t.name}</td><td>${t.duration.toFixed(1)} s</td>` +
+      `<td>${t.robot_db === null ? 'below bg' : t.robot_db.toFixed(1) + ' dB'}</td>` +
       `<td>${t.target_db === null ? '—' : t.target_db.toFixed(1)}</td>` +
       `<td style="color:var(${d === null ? '--muted' : d <= 0 ? '--good' : '--bad'})">${d === null ? '—' : (d >= 0 ? '+' : '') + d.toFixed(1)}</td>` +
       `<td>${fmt(t.total_db)} dB</td></tr>`;
-  }).join('') || '<tr><td colspan="6" class="note">아직 녹화가 없습니다</td></tr>';
+  }).join('') || '<tr><td colspan="6" class="note">No recordings yet</td></tr>';
   draw(s);
 }
 
@@ -220,7 +220,7 @@ function draw(s) {
     g.beginPath(); g.moveTo(L, y(v)); g.lineTo(W - R, y(v)); g.stroke();
     g.fillText(v, 8, y(v) + 4);
   }
-  for (let t = -30; t <= 0; t += 5) g.fillText(t === 0 ? '지금' : `${t}s`, x(t) - 10, H - 6);
+  for (let t = -30; t <= 0; t += 5) g.fillText(t === 0 ? 'now' : `${t}s`, x(t) - 10, H - 6);
   const hline = (v, color, dash) => {
     if (v === null || v === undefined) return;
     g.strokeStyle = color; g.setLineDash(dash); g.lineWidth = 1.5;
@@ -252,23 +252,23 @@ function buildSide(id, title) {
     <div class="feet">${FEET.map((f, i) => `
       <div class="foot"><div class="bar"><div class="fill" data-k="fill${i}" style="background:var(${FCOL[i]})"></div></div>
       <div class="num" data-k="ff${i}">—</div><div class="name">${f}</div></div>`).join('')}</div>
-    <div class="label">발 접촉력 · 최근 5초 (공중 ≈ 8~12)</div>
+    <div class="label">Foot force · last 5 s (airborne ≈ 8–12)</div>
     <canvas class="small" data-k="ffchart"></canvas>
     <table class="vel" style="margin-top:10px">
-      <thead><tr><th></th><th>명령</th><th>측정</th></tr></thead>
+      <thead><tr><th></th><th>Command</th><th>Measured</th></tr></thead>
       <tbody>
-        <tr><td>전진 vx [m/s]</td><td data-k="cvx">—</td><td data-k="mvx">—</td></tr>
-        <tr><td>횡 vy [m/s]</td><td data-k="cvy">—</td><td data-k="mvy">—</td></tr>
-        <tr><td>회전 wz [rad/s]</td><td data-k="cwz">—</td><td data-k="mwz">—</td></tr>
+        <tr><td>Forward vx [m/s]</td><td data-k="cvx">—</td><td data-k="mvx">—</td></tr>
+        <tr><td>Lateral vy [m/s]</td><td data-k="cvy">—</td><td data-k="mvy">—</td></tr>
+        <tr><td>Yaw wz [rad/s]</td><td data-k="cwz">—</td><td data-k="mwz">—</td></tr>
         <tr><td>roll / pitch [°]</td><td></td><td data-k="rp">—</td></tr>
       </tbody>
     </table>
-    <div class="label" style="margin-top:8px">속도 · 최근 10초 (실선 측정, 점선 명령)</div>
+    <div class="label" style="margin-top:8px">Velocity · last 10 s (solid measured, dashed command)</div>
     <canvas class="small" data-k="velchart"></canvas>
     <div class="legend"><span><i style="border-color:var(--fr)"></i>vx</span><span><i style="border-color:var(--rr)"></i>wz</span></div>`;
 }
-buildSide('side-real', '실로봇 (R2)');
-buildSide('side-sim', '시뮬 (MuJoCo)');
+buildSide('side-real', 'Real robot (R2)');
+buildSide('side-sim', 'Sim (MuJoCo)');
 const part = (id, k) => $(id).querySelector(`[data-k="${k}"]`);
 
 function lineChart(c, span, lo, hi, step, lines) {
@@ -283,7 +283,7 @@ function lineChart(c, span, lo, hi, step, lines) {
     g.beginPath(); g.moveTo(L, y(v)); g.lineTo(W - R, y(v)); g.stroke();
     g.fillText(+v.toFixed(2), 4, y(v) + 3);
   }
-  g.fillText(`-${span}s`, L, H - 3); g.fillText('지금', W - R - 20, H - 3);
+  g.fillText(`-${span}s`, L, H - 3); g.fillText('now', W - R - 20, H - 3);
   for (const ln of lines) {
     g.strokeStyle = ln.color; g.lineWidth = ln.width || 1.5; g.setLineDash(ln.dash || []); g.beginPath();
     let pen = false, prev = null;
@@ -307,9 +307,9 @@ function renderSide(id, d, isReal, hint) {
     part(id, 'sub').textContent = hint;
     return;
   }
-  part(id, 'age').textContent = d.fresh ? '' : `· ${d.age.toFixed(0)}초 전 마지막 수신`;
+  part(id, 'age').textContent = d.fresh ? '' : `· last received ${d.age.toFixed(0)} s ago`;
   part(id, 'sub').textContent = isReal
-    ? (d.command === null ? 'R2 명령 없음 (R2 실행 전)' : `R2 정책 ${d.live ? '실행 중' : '대기'}`)
+    ? (d.command === null ? 'No R2 command (R2 not started)' : `R2 policy ${d.live ? 'running' : 'idle'}`)
     : `sim_time ${d.sim_time.toFixed(1)} s`;
   FEET.forEach((f, i) => {
     const v = d.ff[i];
@@ -318,8 +318,8 @@ function renderSide(id, d, isReal, hint) {
   });
   const cmd = d.command || [null, null, null];
   part(id, 'cvx').textContent = num(cmd[0]); part(id, 'cvy').textContent = num(cmd[1]); part(id, 'cwz').textContent = num(cmd[2]);
-  part(id, 'mvx').textContent = d.vel_b ? num(d.vel_b[0]) : '측정 없음';
-  part(id, 'mvy').textContent = d.vel_b ? num(d.vel_b[1]) : '측정 없음';
+  part(id, 'mvx').textContent = d.vel_b ? num(d.vel_b[0]) : 'not measured';
+  part(id, 'mvy').textContent = d.vel_b ? num(d.vel_b[1]) : 'not measured';
   part(id, 'mwz').textContent = num(d.gyro[2]);
   part(id, 'rp').textContent = `${d.rpy_deg[0].toFixed(1)} / ${d.rpy_deg[1].toFixed(1)}`;
   const h = d.history;
@@ -335,9 +335,9 @@ function renderSide(id, d, isReal, hint) {
 
 function renderRobot(r) {
   if (!r) { $('robotstate').hidden = true; return; }
-  const hint = r.error ? r.error : `record_session.sh 실행 중일 때 표시 (UDP ${r.port})`;
+  const hint = r.error ? r.error : `Shown while record_session.sh runs (UDP ${r.port})`;
   renderSide('side-real', r.real, true, hint);
-  renderSide('side-sim', r.sim, false, r.error ? r.error : `시뮬(S2 --state-port 9881)과 record_session.sh 실행 중일 때 표시`);
+  renderSide('side-sim', r.sim, false, r.error ? r.error : `Shown while the sim (S2 --state-port 9881) and record_session.sh run`);
 }
 
 async function poll() {
@@ -345,7 +345,7 @@ async function poll() {
     const r = await fetch('/state', {cache: 'no-store'});
     state = await r.json(); render(state); renderRobot(state.robot);
   } catch (e) {
-    $('status').textContent = 'UI 서버에 연결할 수 없습니다'; $('status').className = 'stale';
+    $('status').textContent = 'Cannot reach the UI server'; $('status').className = 'stale';
   }
   setTimeout(poll, 200);
 }

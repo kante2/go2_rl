@@ -19,3 +19,4 @@ __pycache__/
 /.venv_go2_real/
 /artifacts/go2_real/
 /artifacts/go2_real_quietpaw/
+.live_monitor_*/

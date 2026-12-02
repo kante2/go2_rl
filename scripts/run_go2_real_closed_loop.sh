@@ -35,6 +35,9 @@ if [[ -f "$go2_project/artifacts/go2_real_quietpaw/policy.json" ]] \
     && grep -q "\"checkpoint_sha256\": \"$go2_sha\"" "$go2_project/artifacts/go2_real_quietpaw/policy.json"; then
   go2_family=QuietPaw go2_condition_policy="artifacts/go2_real_quietpaw"
   go2_drop_options --target-db
+elif [[ -f "$go2_project/artifacts/go2_real_quietpaw/$go2_sha/policy.json" ]]; then
+  go2_family=QuietPaw go2_condition_policy="artifacts/go2_real_quietpaw/$go2_sha"
+  go2_drop_options --target-db
 elif [[ -f "$go2_project/artifacts/go2_real_qpace/$go2_sha/policy.json" ]]; then
   go2_family=QPace go2_condition_policy="artifacts/go2_real_qpace/$go2_sha"
   go2_drop_options --quietness

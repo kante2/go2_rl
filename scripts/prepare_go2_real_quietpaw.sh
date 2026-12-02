@@ -31,16 +31,23 @@ import sys
 import json
 stage = Path(sys.argv[1])
 meta = json.loads((stage / 'policy.json').read_text())
-# QuietPaw keeps its original folder; QPace models go to artifacts/go2_real_qpace/<checkpoint sha256>.
-output = (Path('artifacts/go2_real_quietpaw') if meta['policy_family'] == 'quietpaw'
-          else Path('artifacts/go2_real_qpace') / meta['checkpoint_sha256'])
+# The original QuietPaw (model_9999) keeps artifacts/go2_real_quietpaw; other QuietPaw checkpoints go to
+# artifacts/go2_real_quietpaw/<sha256> so they never overwrite it. QPace: artifacts/go2_real_qpace/<sha256>.
+sha = meta['checkpoint_sha256']
+legacy = Path('artifacts/go2_real_quietpaw')
+if meta['policy_family'] == 'quietpaw':
+    legacy_meta = legacy / 'policy.json'
+    keep_legacy = legacy_meta.is_file() and json.loads(legacy_meta.read_text()).get('checkpoint_sha256') == sha
+    output = legacy if keep_legacy or not legacy_meta.is_file() else legacy / sha
+else:
+    output = Path('artifacts/go2_real_qpace') / sha
 output.mkdir(parents=True, exist_ok=True)
 owner = (int(sys.argv[2]), int(sys.argv[3]))
-for folder in [output, *output.parents][:2 if meta['policy_family'] == 'qpace' else 1]:
+for folder in [output, *output.parents][:1 if output == legacy else 2]:
     os.chown(folder, *owner)
 # Metadata last: a partial replacement cannot pass the runner's hash check.
 for name in ('policy.onnx', 'parity.npz', 'samples.json', 'policy.json'):
     os.replace(stage / name, output / name)
     os.chown(output / name, *owner)
 PY
-echo 'Prepared (QuietPaw: artifacts/go2_real_quietpaw, QPace: artifacts/go2_real_qpace/<sha256>). Baseline artifacts/go2_real was not changed.'
+echo 'Prepared (QuietPaw: artifacts/go2_real_quietpaw[/<sha256>], QPace: artifacts/go2_real_qpace/<sha256>). Baseline artifacts/go2_real was not changed.'
