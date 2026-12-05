@@ -1,0 +1,67 @@
+{
+ "name": "iter1",
+ "created": "2026-12-05T00:52:44",
+ "parent": "iter0",
+ "note": "저소음 정책 녹음 13개 추가 (11/27 quiet·qpace·baseline 6개, 12/02 QPace 7500 7개)",
+ "runs": [
+  "/home/minseok/go2_rl/src/diffimpact/runs/v1205_phys_s0",
+  "/home/minseok/go2_rl/src/diffimpact/runs/v1205_phys_s1",
+  "/home/minseok/go2_rl/src/diffimpact/runs/v1205_phys_s2"
+ ],
+ "data": "/home/minseok/go2_rl/src/diffimpact/data/touchdown_v1205",
+ "table_source": "/home/minseok/go2_rl/src/diffimpact/runs/pipeline_v1205/phys_ensemble.pt",
+ "table_sha256": "42250217f6d9f3333c4b529c0aa72f656e67f68754d3de37c5ddc72971da7c96",
+ "n_sets": {
+  "train": 850,
+  "val": 221
+ },
+ "recordings": {
+  "train": [
+   "real_sim_1118/NORMAL_01",
+   "real_sim_1118/NORMAL_04",
+   "real_sim_1126/LATERAL_1.0_0.5_0.3_v1",
+   "real_sim_1126/LATERAL_1.0_0.7_0.3_v1",
+   "real_sim_1126/LATERAL_1.0_0.7_0.3_v2",
+   "real_sim_1126/STRAIGHT_0.5_0.5_0.3_v1",
+   "real_sim_1126/STRAIGHT_0.5_0.5_0.3_v2",
+   "real_sim_1126/STRAIGHT_0.7_0.5_0.3_v1",
+   "real_sim_1126/STRAIGHT_1.0_0.5_0.3_v1",
+   "real_sim_1126/STRAIGHT_1.0_0.5_0.3_v2",
+   "real_sim_1127/baseline_0.5_0.5_0.5_v1",
+   "real_sim_1127/qpace_0.5_0.5_0.5_v3",
+   "real_sim_1127/quiet_0.5_0.5_0.5_v1",
+   "real_sim_1127/quiet_long_0.5_0.5_0.5_v1",
+   "real_sim_1127/quiet_long_0.5_0.5_0.5_v2",
+   "real_sim_1202/model_qpace_7500_1.0_0.5_0.6_v1",
+   "real_sim_1202/model_qpace_7500_1.0_0.5_0.6_v2",
+   "real_sim_1202/model_qpace_7500_1.0_0.5_0.7_v1",
+   "real_sim_1202/model_qpace_7500_1.0_0.5_0.7_v2",
+   "real_sim_1202/model_qpace_7500_1.0_0.5_0.7_v3",
+   "real_sim_rotation/NORMAL_0.5_0.5_0.5_v1",
+   "real_sim_rotation/NORMAL_0.5_0.5_0.5_v2",
+   "real_sim_rotation/NORMAL_0.5_0.5_0.5_v3",
+   "real_sim_rotation/NORMAL_0.5_0.5_0.5_v4",
+   "real_sim_rotation/NORMAL_0.5_0.5_v1",
+   "real_sim_rotation/NORMAL_0.5_0.5_v2",
+   "real_sim_rotation/NORMAL_0.5_0.5_v3",
+   "real_sim_straight/NORMAL_0.5_0.5_v1",
+   "real_sim_straight/NORMAL_0.5_0.5_v2",
+   "real_sim_straight/NORMAL_0.7_0.5_v1",
+   "real_sim_straight/NORMAL_0.7_0.5_v2",
+   "real_sim_straight/NORMAL_0.7_0.5_v3",
+   "real_sim_straight/NORMAL_1.0_0.5_v4",
+   "real_sim_straight/NORMAL_1.0_0.5_v5"
+  ],
+  "val": [
+   "real_sim_1126/LATERAL_1.0_0.5_0.3_v2",
+   "real_sim_1126/STRAIGHT_0.7_0.5_0.3_v2",
+   "real_sim_1127/quiet_0.5_0.5_0.5_v2",
+   "real_sim_1202/model_qpace_7500_1.0_0.5_0.6_v3",
+   "real_sim_1202/model_qpace_7500_1.0_0.5_0.7_v4",
+   "real_sim_rotation/NORMAL_0.5_0.5_0.5_v5",
+   "real_sim_rotation/NORMAL_0.5_0.5_v4",
+   "real_sim_straight/NORMAL_0.5_0.5_v3",
+   "real_sim_straight/NORMAL_1.0_0.5_v6"
+  ]
+ }
+}
