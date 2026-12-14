@@ -1,0 +1,30 @@
+rosbag2_bagfile_information:
+  version: 9
+  storage_identifier: mcap
+  duration:
+    nanoseconds: 10000537481
+  starting_time:
+    nanoseconds_since_epoch: 1796129653515207550
+  message_count: 4988
+  topics_with_message_count:
+    - topic_metadata:
+        name: /lowstate
+        type: unitree_go/msg/LowState
+        serialization_format: cdr
+        offered_qos_profiles:
+          []
+        type_description_hash: ""
+      message_count: 4988
+  compression_format: ""
+  compression_mode: ""
+  relative_file_paths:
+    - jetson_lowstate_20261201_125412_966429_0.mcap
+  files:
+    - path: jetson_lowstate_20261201_125412_966429_0.mcap
+      starting_time:
+        nanoseconds_since_epoch: 1796129653515207550
+      duration:
+        nanoseconds: 10000537481
+      message_count: 9976
+  custom_data: ~
+  ros_distro: jazzy

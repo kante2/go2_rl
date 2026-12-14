@@ -6,7 +6,7 @@ import uuid
 import numpy as np
 
 from ..core import CommandWatchdog, Velocity, command_packet
-from .real_control import gravity_body
+from .real_control import gravity_body, wireless_motion_axes
 
 KEYBOARD_SPEED_KEYS = ('keyboard_forward_speed', 'keyboard_lateral_speed', 'keyboard_yaw_rate')
 VELOCITY_LIMIT_KEYS = ('max_forward_speed', 'max_lateral_speed', 'max_yaw_rate')
@@ -22,6 +22,45 @@ def velocity_packet(command, sequence, now, session, intent):
     data = json.loads(command_packet(command, sequence, now, session))
     data.update(kind='go2_direct_velocity', intent=intent)
     return json.dumps(data, allow_nan=False).encode()
+
+
+class WirelessCommandGate:
+    """Require a neutral sample in each enabled session and after every radio gap."""
+    def __init__(self, config):
+        self.deadzone = config['wireless_deadzone']
+        if not 0 <= self.deadzone < 1:
+            raise ValueError('wireless_deadzone must be in [0, 1)')
+        self.limits = np.asarray([config[key] for key in VELOCITY_LIMIT_KEYS])
+        self.session = None
+        self.waiting_neutral = True
+        self.reason = 'waiting for ready'
+        self.requested = np.zeros(3)
+
+    def sample(self, remote, session, enabled, radio_available):
+        """Return a velocity or None to discard any pending velocity ramp."""
+        if session != self.session:
+            self.session = session
+            self.waiting_neutral = True
+        if not enabled or not radio_available:
+            self.waiting_neutral = True
+            self.requested = np.zeros(3)
+            self.reason = 'waiting for ready' if not enabled else 'radio stream unavailable'
+            return None
+        try:
+            axes = wireless_motion_axes(remote)
+        except (ValueError, TypeError, OverflowError):
+            self.waiting_neutral = True
+            self.requested = np.zeros(3)
+            self.reason = 'invalid radio packet'
+            return None
+        travel = np.maximum(np.abs(axes) - self.deadzone, 0.) / (1. - self.deadzone)
+        self.requested = np.sign(axes) * travel * self.limits
+        if self.waiting_neutral and np.any(travel):
+            self.reason = 'center sticks'
+            return None
+        self.waiting_neutral = False
+        self.reason = 'active'
+        return self.requested
 
 
 class DirectCommandGate:

@@ -1,4 +1,6 @@
+import hashlib
 import json
+import struct
 import threading
 import time
 from pathlib import Path
@@ -8,7 +10,7 @@ import numpy as np
 import pytest
 
 from go2_autonomous_driving.core import Velocity
-from go2_autonomous_driving.real.direct_control import (DirectCommandGate, KeyboardVelocityIntent,
+from go2_autonomous_driving.real.direct_control import (DirectCommandGate, KeyboardVelocityIntent, WirelessCommandGate,
                                                    MeasuredStateReceiver, decode_velocity_keys,
                                                    velocity_packet)
 
@@ -16,6 +18,87 @@ from go2_autonomous_driving.real.direct_control import (DirectCommandGate, Keybo
 @pytest.fixture
 def config():
     return json.loads((Path(__file__).parents[1] / 'config/real_closed_loop.json').read_text())
+
+
+@pytest.fixture
+def baseline_metadata():
+    project = Path(__file__).resolve().parents[3]
+    checkpoint = project / 'src/go2_autonomous_driving/model_pt/model_34997.pt'
+    digest = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
+    return json.loads((project / 'artifacts/go2_real/baseline' / digest / 'policy.json').read_text())
+
+
+def radio_packet(lx=0., rx=0., ly=0.):
+    return struct.pack('<4x5f16x', lx, rx, 0., 0., ly)
+
+
+def test_wireless_deadzone_limits_and_reconnection(config):
+    config.update(wireless_deadzone=.125, max_forward_speed=.6)
+    gate = WirelessCommandGate(config)
+    full = radio_packet(-1., 1., 1.)
+    assert gate.sample(full, 1, True, True) is None
+    np.testing.assert_array_equal(gate.sample(radio_packet(.125, -.125), 1, True, True), 0.)
+    expected = [.6, config['max_lateral_speed'], -config['max_yaw_rate']]
+    for _ in range(3):
+        np.testing.assert_allclose(gate.sample(full, 1, True, True), expected)
+    np.testing.assert_allclose(gate.sample(radio_packet(ly=-.5625), 1, True, True), [-.3, 0., 0.])
+    assert gate.sample(full, 1, True, False) is None
+    np.testing.assert_array_equal(gate.requested, 0.)
+    assert gate.sample(full, 2, True, True) is None
+    np.testing.assert_array_equal(gate.sample(radio_packet(), 2, True, True), 0.)
+    np.testing.assert_allclose(gate.sample(full, 2, True, True), expected)
+    assert gate.sample(bytes(10), 2, True, True) is None
+    assert gate.sample(full, 2, True, True) is None
+
+
+def test_wireless_backend_uses_checked_frame_and_resets_ramp(config):
+    pytest.importorskip('unitree_go')
+    from go2_autonomous_driving.real.real_closed_loop import ClosedLoopBackend
+    from go2_autonomous_driving.real.real_robot import Robot
+    neutral = SimpleNamespace(wireless_remote=radio_packet())
+    travel = SimpleNamespace(wireless_remote=radio_packet(ly=1.))
+    config.update(input_source='wireless')
+    robot = SimpleNamespace(config=config, mapping=SimpleNamespace(meta={'step_dt': .02}),
+                            state=neutral, state_time=time.monotonic(), radio_stream=(-float('inf'), 0))
+    backend = ClosedLoopBackend(robot, None, None)
+    try:
+        assert backend.receiver is None
+        backend.execute = True
+        assert not backend.ready_to_arm()
+        Robot.on_radio(robot, None)
+        assert backend.ready_to_arm()
+        np.testing.assert_array_equal(backend.command_sample(neutral), 0.)
+        backend.phase = backend.ready_label
+        np.testing.assert_array_equal(backend.command_sample(travel), 0.)
+        assert backend.wireless.waiting_neutral
+        backend.command_sample(neutral)
+        for i in range(1, 4):
+            np.testing.assert_allclose(backend.command_sample(travel), [.01*i, 0, 0])
+        np.testing.assert_allclose(backend.command_sample(neutral), [.02, 0, 0])
+        # LowState stays fresh during radio loss, even if it holds a travel command.
+        robot.radio_stream = (time.monotonic() - 1., 1)
+        np.testing.assert_array_equal(backend.command_sample(travel), 0.)
+        assert backend.wireless.waiting_neutral
+        Robot.on_radio(robot, None)
+        np.testing.assert_array_equal(backend.command_sample(travel), 0.)
+        backend.command_sample(neutral)
+        np.testing.assert_allclose(backend.command_sample(travel), [.01, 0, 0])
+        # If loss and recovery straddle two policy samples, the callback still
+        # records the gap and the resumed tilted stick must not enable travel.
+        robot.radio_stream = (time.monotonic() - 1., 2)
+        Robot.on_radio(robot, None)
+        np.testing.assert_array_equal(backend.command_sample(travel), 0.)
+    finally:
+        backend.close()
+
+
+def test_unverified_wireless_execute_stops_before_robot_setup(config, tmp_path):
+    pytest.importorskip('unitree_go')
+    from go2_autonomous_driving.real.real_robot import run
+    path = tmp_path / 'config.json'
+    path.write_text(json.dumps(config))
+    with pytest.raises(RuntimeError, match='pending hardware verification'):
+        run(SimpleNamespace(config=path, input_source='wireless', execute=True))
 
 
 def frame(stamp=100., session='backend', **changes):
@@ -92,13 +175,12 @@ def test_arrows_and_yaw_keys_are_distinct():
     assert decode_velocity_keys('jlop') == ([], '')  # old J/L/O/P layout is gone
 
 
-def test_filtered_action_feedback_and_tracking_fault_record(config, tmp_path):
+def test_filtered_action_feedback_and_tracking_fault_record(config, tmp_path, baseline_metadata):
     pytest.importorskip('rclpy')
     pytest.importorskip('unitree_go')
     from go2_autonomous_driving.real.real_closed_loop import ClosedLoopBackend
     from go2_autonomous_driving.real.real_control import PolicyMapping
-    project = Path(__file__).resolve().parents[3]
-    mapping = PolicyMapping(json.loads((project / 'artifacts/go2_real/policy.json').read_text()))
+    mapping = PolicyMapping(baseline_metadata)
     fault_path = tmp_path / 'tracking_fault.json'
     config.update(command_port=0, fault_log=str(fault_path))
     robot = SimpleNamespace(config=config, mapping=mapping)
@@ -130,13 +212,12 @@ def test_filtered_action_feedback_and_tracking_fault_record(config, tmp_path):
 
 
 @pytest.mark.parametrize('quietpaw', [False, True])
-def test_policy_reads_actual_joint_and_imu_feedback_without_navigation(config, quietpaw):
+def test_policy_reads_actual_joint_and_imu_feedback_without_navigation(config, quietpaw, baseline_metadata):
     pytest.importorskip('rclpy')
     pytest.importorskip('unitree_go')
     from go2_autonomous_driving.real.real_closed_loop import ClosedLoopBackend
     from go2_autonomous_driving.real.real_control import PolicyMapping, gravity_body
-    project = Path(__file__).resolve().parents[3]
-    metadata = json.loads((project / 'artifacts/go2_real/policy.json').read_text())
+    metadata = baseline_metadata
     if quietpaw:
         from go2_autonomous_driving.real.real_quietpaw import QuietPawMapping, QUIETPAW_OBSERVATIONS
         metadata.update(policy_family='quietpaw', observation_size=48,
@@ -210,13 +291,12 @@ def test_policy_reads_actual_joint_and_imu_feedback_without_navigation(config, q
         backend.close()
 
 
-def test_closed_loop_eases_the_trained_walking_to_standing_boundary(config):
+def test_closed_loop_eases_the_trained_walking_to_standing_boundary(config, baseline_metadata):
     pytest.importorskip('rclpy')
     pytest.importorskip('unitree_go')
     from go2_autonomous_driving.real.real_closed_loop import ClosedLoopBackend
     from go2_autonomous_driving.real.real_control import PolicyMapping
-    project = Path(__file__).resolve().parents[3]
-    mapping = PolicyMapping(json.loads((project / 'artifacts/go2_real/policy.json').read_text()))
+    mapping = PolicyMapping(baseline_metadata)
     config = dict(config, command_port=0)
     backend = ClosedLoopBackend(SimpleNamespace(config=config, mapping=mapping), None, None)
     q = mapping.to_sdk(mapping.default)

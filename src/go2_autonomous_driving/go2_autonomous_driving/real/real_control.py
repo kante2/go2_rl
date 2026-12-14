@@ -85,6 +85,18 @@ def remote_estop(remote):
     return bool(int(remote[2]) & 0x20 and int(remote[3]) & 0x02)  # L2 + B
 
 
+def wireless_motion_axes(remote):
+    """Decode SDK2 REMOTE_DATA_RX (unitree_joystick.hpp), in vx/vy/wz order."""
+    packet = bytes(remote)
+    if len(packet) != 40:
+        raise ValueError('Expected 40 wireless_remote bytes')
+    # Two header bytes, two button bytes, then little-endian lx, rx, ry, L2, ly.
+    lx, rx, ry, trigger, ly = struct.unpack_from('<5f', packet, 4)
+    if not all(-1 <= axis <= 1 for axis in (lx, rx, ry, trigger, ly)):
+        raise ValueError('Wireless axis is non-finite or outside [-1, 1]')
+    return np.array([ly, -lx, -rx])
+
+
 class PolicyMapping:
     observation_size = 47
 

@@ -23,7 +23,7 @@ from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import PointCloud2
 from sensor_msgs_py import point_cloud2
 from unitree_api.msg import Request, Response
-from unitree_go.msg import LowCmd, LowState
+from unitree_go.msg import LowCmd, LowState, WirelessController
 
 from ..core import CommandWatchdog
 from .real_control import (PolicyMapping, gravity_body, next_period, pack_low_command,
@@ -52,6 +52,10 @@ class Robot(Node):
         self.own_packets = deque(maxlen=128)
         self.responses = {}
         self.create_subscription(LowState, '/lowstate', self.on_state, qos_profile_sensor_data)
+        self.radio_stream = (-math.inf, 0)  # (arrival time, generation after a gap)
+        if config.get('input_source') == 'wireless':
+            radio_qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
+            self.create_subscription(WirelessController, '/wirelesscontroller', self.on_radio, radio_qos)
         self.create_subscription(LowCmd, '/lowcmd', self.on_command, qos_profile_sensor_data)
         if subscribe_navigation:
             self.create_subscription(Odometry, config['odom_topic'], self.on_odom, qos_profile_sensor_data)
@@ -70,6 +74,14 @@ class Robot(Node):
         self.last_tick = msg.tick
         self.state, self.state_time = msg, time.monotonic()
         self.state_count += 1
+
+    def on_radio(self, msg):
+        # Stick values come from the matching LowState. Only use this topic for liveness.
+        now = time.monotonic()
+        last, generation = self.radio_stream
+        if now - last > self.config['command_timeout']:
+            generation += 1
+        self.radio_stream = (now, generation)
 
     def on_command(self, msg):
         # This host's rclpy does not expose the publisher GID in callbacks.
@@ -220,9 +232,12 @@ class Backend:
     def __init__(self, robot, session, input_name):
         self.robot, self.config, self.mapping = robot, robot.config, robot.mapping
         self.session, self.input_name = session, input_name
-        self.receiver = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.receiver.bind(('127.0.0.1', self.config['command_port']))
-        self.receiver.setblocking(False)
+        self.input_source = self.config.get('input_source', 'keyboard')
+        self.receiver = None
+        if self.input_source != 'wireless':
+            self.receiver = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            self.receiver.bind(('127.0.0.1', self.config['command_port']))
+            self.receiver.setblocking(False)
         self.sender = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.watchdog = CommandWatchdog(self.config['command_timeout'], self.config['max_forward_speed'],
                                        self.config['max_lateral_speed'], self.config['max_yaw_rate'])
@@ -308,7 +323,7 @@ class Backend:
         raise RuntimeError(f'Preflight not stable; no controller release. {self.status()} '
                            f'skipped_slots={self.skipped_slots}')
 
-    def command_sample(self):
+    def command_sample(self, state=None):
         now = time.monotonic()
         fresh = self.navigation_ready()
         if self.had_sensors and not fresh:
@@ -410,7 +425,7 @@ class Backend:
                     phase_origin, previous = started, np.zeros(12, dtype=np.float32)
                     previous_live = self.live_policy
                 step = round((started - phase_origin) / self.mapping.meta['step_dt'])
-                command = self.command_sample()
+                command = self.command_sample(state)
                 self.command = command
                 obs = self.mapping.observation(q, dq, state.imu_state.quaternion,
                                                state.imu_state.gyroscope, command, step, previous)
@@ -436,7 +451,8 @@ class Backend:
 
     def close(self):
         self.stop.set()
-        self.receiver.close()
+        if self.receiver is not None:
+            self.receiver.close()
         self.sender.close()
 
 
@@ -459,6 +475,12 @@ def stop_executor(executor, spin, stop):
 def run(args, *, backend_type=Backend, requires_navigation=True, run_policy=True,
         send_telemetry=None, mapping_factory=PolicyMapping):
     config = json.loads(args.config.read_text())
+    config['input_source'] = getattr(args, 'input_source', 'keyboard')
+    if (config['input_source'] == 'wireless' and args.execute
+            and config.get('wireless_topic_stops_on_disconnect_verified') is not True):
+        raise RuntimeError('Wireless live control pending hardware verification: confirm that '
+                           '/wirelesscontroller stops on radio loss and resumes after reconnection '
+                           'with the built-in controller released. Use dry-run to inspect the stream.')
     if getattr(args, 'fault_log', None) is not None:
         config['fault_log'] = str(args.fault_log)
     # Optional velocity caps (--speed/--lateral-speed/--yaw-rate), same meaning as the simulation.
@@ -536,8 +558,8 @@ def run(args, *, backend_type=Backend, requires_navigation=True, run_policy=True
                 raise RuntimeError('--execute requires an interactive terminal for arming')
             print('LIVE: support the standing robot; keep remote L2+B accessible.\n'
                   'Typing ARM releases the built-in controller and moves to the learned standing pose\n'
-                  f'over 3 seconds. Start keyboard control only after {backend.ready_label}.\n'
-                  'Space in keyboard = zero velocity. Ctrl+C here = damping, then disconnect.', flush=True)
+                  f'over 3 seconds. After {backend.ready_label}: {backend.ready_instruction}\n'
+                  'Ctrl+C here = damping, then disconnect.', flush=True)
             if input('Type ARM to enable motors: ').strip() != 'ARM':
                 print('Not armed; no motor commands sent.')
                 return

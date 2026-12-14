@@ -9,7 +9,7 @@ import time
 
 import numpy as np
 
-from .direct_control import DirectCommandGate, keyboard_speed_settings
+from .direct_control import DirectCommandGate, WirelessCommandGate, keyboard_speed_settings
 from .control_transitions import JointTargetRamp, VelocityRamp
 from .real_robot import Backend, run
 
@@ -20,7 +20,11 @@ class ClosedLoopBackend(Backend):
 
     def __init__(self, robot, session, input_name):
         super().__init__(robot, session, input_name)
-        self.direct = DirectCommandGate(self.config)
+        if self.input_source == 'wireless':
+            self.wireless = WirelessCommandGate(self.config)
+            self.ready_instruction = 'center the remote sticks, then use the sticks to move.'
+        else:
+            self.direct = DirectCommandGate(self.config)
         self.command_ramp = VelocityRamp(self.config['command_acceleration'], self.config['command_deceleration'],
                                          self.mapping.meta['step_dt'])
         self.target_ramp = JointTargetRamp(
@@ -38,7 +42,31 @@ class ClosedLoopBackend(Backend):
         # No odometry or cloud dependency. checked_state() supplies the fault guards.
         return self.robot.state is not None and time.monotonic() - self.robot.state_time < self.config['state_timeout']
 
-    def command_sample(self):
+    def ready_to_arm(self):
+        if self.input_source == 'wireless' and self.execute:
+            last_radio, _ = self.robot.radio_stream
+            if time.monotonic() - last_radio > self.config['command_timeout']:
+                return False
+        return super().ready_to_arm()
+
+    def command_sample(self, state=None):
+        if self.input_source == 'wireless':
+            last_radio, generation = self.robot.radio_stream
+            fresh = time.monotonic() - last_radio <= self.config['command_timeout']
+            # Allow inspecting raw LowState sticks in dry-run on firmware that
+            # never publishes the dedicated topic. Once seen, enforce its timeout.
+            preview = not self.execute and generation == 0
+            session = (self.session_id, generation)
+            if self.wireless.session != session:
+                self.command_ramp.reset()
+            enabled = self.navigation_ready() and self.phase == (
+                self.ready_label if self.execute else 'DRY READY')
+            requested = self.wireless.sample(state.wireless_remote, session, enabled, fresh or preview)
+            self.requested_command = self.wireless.requested
+            if requested is None:
+                self.command_ramp.reset()
+                return np.zeros(3)
+            return self.command_ramp.step(requested)
         now = time.monotonic()
         if self.direct.session != self.session_id:
             self.command_ramp.reset()
@@ -102,9 +130,17 @@ class ClosedLoopBackend(Backend):
 
     def status(self):
         age = (time.monotonic() - self.robot.state_time) * 1000
+        if self.input_source == 'wireless':
+            stamp, generation = self.robot.radio_stream
+            radio_age = f'{time.monotonic() - stamp:.3f}s' if generation else 'never'
+            detail = (f'radio_age={radio_age} radio_generation={generation} '
+                      f'waiting_neutral={self.wireless.waiting_neutral} input=[{self.wireless.reason}]')
+        else:
+            detail = f'keyboard=[{self.direct.reason}]'
         return (f'phase=[{self.phase}] state_age_ms={age:.1f} '
                 f'requested_cmd={np.round(self.requested_command, 3).tolist()} '
-                f'keyboard=[{self.direct.reason}] viewer_error={self.navigation_fault}')
+                f'policy_cmd={np.round(self.command, 3).tolist()} input_source={self.input_source} '
+                f'{detail} viewer_error={self.navigation_fault}')
 
     def telemetry(self):
         now = time.monotonic()
@@ -138,6 +174,7 @@ class ClosedLoopBackend(Backend):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--input-source', choices=('keyboard', 'wireless'), default='keyboard')
     parser.add_argument('--checkpoint', type=Path, required=True)
     parser.add_argument('--policy-dir', type=Path, required=True)
     parser.add_argument('--config', type=Path, required=True)

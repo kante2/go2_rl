@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from go2_autonomous_driving.real.real_control import (PolicyMapping, gravity_body, next_period,
-                                                remote_estop, require_independent_navigation, wire_crc)
+                                                remote_estop, require_independent_navigation, wireless_motion_axes, wire_crc)
 
 
 @pytest.fixture
@@ -75,6 +75,23 @@ def test_remote_stop_requires_l2_and_b():
     assert remote_estop([0, 0, 0x20, 0x02])
     assert not remote_estop([0, 0, 0x20, 0])
     assert not remote_estop([0, 0, 0, 0x02])
+
+
+def test_sdk_wireless_frame_offsets_signs_and_estop():
+    packet = bytearray(40)
+    packet[2:4] = b'\x20\x02'
+    for offset, value in [(4, .25), (8, -.5), (12, .75), (16, 1.), (20, -.125)]:
+        struct.pack_into('<f', packet, offset, value)
+    assert remote_estop(packet)
+    np.testing.assert_array_equal(wireless_motion_axes(packet), [-.125, -.25, .5])
+
+
+@pytest.mark.parametrize('bad', [bytes(39), bytes(41), struct.pack('<4x5f16x', 0, 0, 0, 0, math.nan),
+                                 struct.pack('<4x5f16x', 0, math.inf, 0, 0, 0),
+                                 struct.pack('<4x5f16x', 1.01, 0, 0, 0, 0)])
+def test_invalid_wireless_frame(bad):
+    with pytest.raises(ValueError):
+        wireless_motion_axes(bad)
 
 
 def test_late_policy_slot_does_not_cause_catchup_burst():

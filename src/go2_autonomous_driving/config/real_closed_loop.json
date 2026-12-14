@@ -4,6 +4,8 @@
   "keyboard_status_port": 9903,
   "command_mirror_ports": [9904, 9905],
   "command_timeout": 0.3,
+  "wireless_deadzone": 0.05,
+  "wireless_topic_stops_on_disconnect_verified": false,
   "state_timeout": 0.1,
   "sensor_timeout": 0.3,
   "policy_timeout": 0.1,
