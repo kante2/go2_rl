@@ -27,7 +27,8 @@ from unitree_go.msg import LowCmd, LowState, WirelessController
 
 from ..core import CommandWatchdog
 from .real_control import (PolicyMapping, gravity_body, next_period, pack_low_command,
-                           pack_low_state, remote_estop, require_independent_navigation, wire_crc)
+                           pack_low_state, remote_estop, require_independent_navigation, wire_crc,
+                           wireless_motion_axes)
 from .runtime_monitor import AsyncStatusPrinter, GCPauseMonitor, MotorLoopTiming, PublishTiming
 
 
@@ -52,7 +53,9 @@ class Robot(Node):
         self.own_packets = deque(maxlen=128)
         self.responses = {}
         self.create_subscription(LowState, '/lowstate', self.on_state, qos_profile_sensor_data)
-        self.radio_stream = (-math.inf, 0)  # (arrival time, generation after a gap)
+        self.radio_topic_time = -math.inf
+        self.wireless_losses = 0
+        self.wireless_valid = False
         if config.get('input_source') == 'wireless':
             radio_qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
             self.create_subscription(WirelessController, '/wirelesscontroller', self.on_radio, radio_qos)
@@ -72,16 +75,21 @@ class Robot(Node):
         if self.last_tick is not None and not 0 < ((msg.tick - self.last_tick) & 0xFFFFFFFF) < 0x80000000:
             return
         self.last_tick = msg.tick
+        if self.config.get('input_source') == 'wireless':
+            # A loss and recovery can both occur between two 50 Hz policy samples.
+            try:
+                wireless_motion_axes(msg.wireless_remote)
+                self.wireless_valid = True
+            except (ValueError, TypeError, OverflowError):
+                if self.wireless_valid:
+                    self.wireless_losses += 1
+                self.wireless_valid = False
         self.state, self.state_time = msg, time.monotonic()
         self.state_count += 1
 
     def on_radio(self, msg):
-        # Stick values come from the matching LowState. Only use this topic for liveness.
-        now = time.monotonic()
-        last, generation = self.radio_stream
-        if now - last > self.config['command_timeout']:
-            generation += 1
-        self.radio_stream = (now, generation)
+        # Diagnostic only. This topic can be silent with a paired, centered remote.
+        self.radio_topic_time = time.monotonic()
 
     def on_command(self, msg):
         # This host's rclpy does not expose the publisher GID in callbacks.
@@ -233,6 +241,7 @@ class Backend:
         self.robot, self.config, self.mapping = robot, robot.config, robot.mapping
         self.session, self.input_name = session, input_name
         self.input_source = self.config.get('input_source', 'keyboard')
+        self.report_status = print
         self.receiver = None
         if self.input_source != 'wireless':
             self.receiver = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -476,11 +485,9 @@ def run(args, *, backend_type=Backend, requires_navigation=True, run_policy=True
         send_telemetry=None, mapping_factory=PolicyMapping):
     config = json.loads(args.config.read_text())
     config['input_source'] = getattr(args, 'input_source', 'keyboard')
-    if (config['input_source'] == 'wireless' and args.execute
-            and config.get('wireless_topic_stops_on_disconnect_verified') is not True):
-        raise RuntimeError('Wireless live control pending hardware verification: confirm that '
-                           '/wirelesscontroller stops on radio loss and resumes after reconnection '
-                           'with the built-in controller released. Use dry-run to inspect the stream.')
+    check_remote = getattr(args, 'check_remote', False)
+    if check_remote and (args.execute or config['input_source'] != 'wireless'):
+        raise ValueError('--check-remote requires wireless input and excludes --execute')
     if getattr(args, 'fault_log', None) is not None:
         config['fault_log'] = str(args.fault_log)
     # Optional velocity caps (--speed/--lateral-speed/--yaw-rate), same meaning as the simulation.
@@ -503,7 +510,7 @@ def run(args, *, backend_type=Backend, requires_navigation=True, run_policy=True
     options = ort.SessionOptions()
     options.intra_op_num_threads = options.inter_op_num_threads = 1
     session = None
-    if run_policy:
+    if run_policy and not check_remote:
         session = ort.InferenceSession(str(policy_path), sess_options=options, providers=['CPUExecutionProvider'])
         input_shape = [1, mapping.observation_size]
         if (len(session.get_inputs()) != 1 or len(session.get_outputs()) != 1
@@ -534,7 +541,8 @@ def run(args, *, backend_type=Backend, requires_navigation=True, run_policy=True
             time.sleep(.05)
         robot.checked_state()
         mode = robot.motion_api(1001)
-        print(f'Connected: firmware={mode}, state={robot.state_count}, bad_crc={robot.bad_crc}', flush=True)
+        print(f'Connected: firmware={mode}, model={args.checkpoint.name}, '
+              f'state={robot.state_count}, bad_crc={robot.bad_crc}', flush=True)
         while requires_navigation and time.monotonic() < deadline and not robot.sensor_fresh():
             time.sleep(.05)
         if requires_navigation and not robot.sensor_fresh():
@@ -544,6 +552,11 @@ def run(args, *, backend_type=Backend, requires_navigation=True, run_policy=True
         backend = backend_type(robot, session, session.get_inputs()[0].name if session else None)
         backend.gc_monitor = gc_monitor
         backend.execute = args.execute
+        reporter = AsyncStatusPrinter()
+        backend.report_status = reporter.submit
+        if check_remote:
+            backend.check_remote(args.seconds)
+            return
         if send_telemetry is None:
             send_telemetry = requires_navigation
         telemetry = threading.Thread(target=backend.telemetry_loop, daemon=True) if send_telemetry else None
@@ -571,24 +584,32 @@ def run(args, *, backend_type=Backend, requires_navigation=True, run_policy=True
                 raise RuntimeError('Arming requires a supported standing pose near the trained pose')
             backend.check_target()
             mode = robot.motion_api(1001)
+            if backend.input_source == 'wireless' and not backend.ready_to_arm():
+                raise RuntimeError('Wireless remote unavailable or sticks off center before release')
             if mode.get('name'):
                 robot.motion_api(1003)  # ReleaseMode: live operator arming only.
                 released_mode = True
             if robot.motion_api(1001).get('name'):
                 raise RuntimeError('Built-in controller did not release control')
+            released_at = time.monotonic()
             deadline = time.monotonic() + 3
             while time.monotonic() < deadline and time.monotonic() - robot.last_other_command < .3:
                 time.sleep(.01)
             if time.monotonic() - robot.last_other_command < .3:
                 raise RuntimeError('Another LowCmd stream is still active; refusing motor output')
+            if backend.input_source == 'wireless':
+                while robot.state_time <= released_at and time.monotonic() - released_at < config['state_timeout']:
+                    time.sleep(.001)
             _, initial_q, _ = robot.checked_state()
+            if backend.input_source == 'wireless':
+                if robot.state_time <= released_at or not backend.ready_to_arm():
+                    raise RuntimeError('No fresh neutral wireless frame after release')
             robot.create_motor_publisher()
             backend.reset_counter += 1
             backend.phase = 'STANDING'
         else:
             backend.phase = 'DRY READY'
             print('DRY RUN: no LowCmd publisher; inspect outputs only.', flush=True)
-        reporter = AsyncStatusPrinter()
         start = deadline = time.monotonic()
         next_report = start
         while not backend.stop.is_set() and (args.seconds is None or time.monotonic() - start < args.seconds):

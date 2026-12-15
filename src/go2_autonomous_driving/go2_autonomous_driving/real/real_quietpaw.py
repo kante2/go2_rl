@@ -87,6 +87,7 @@ class QuietPawMapping(PolicyMapping):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--input-source', choices=('keyboard', 'wireless'), default='keyboard')
+    parser.add_argument('--check-remote', action='store_true', help='Inspect wireless input without running the policy')
     parser.add_argument('--checkpoint', type=Path, required=True)
     parser.add_argument('--policy-dir', type=Path, required=True)
     parser.add_argument('--config', type=Path, required=True)

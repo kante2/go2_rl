@@ -6,10 +6,14 @@ import uuid
 import numpy as np
 
 from ..core import CommandWatchdog, Velocity, command_packet
-from .real_control import gravity_body, wireless_motion_axes
+from .real_control import gravity_body, remote_estop, wireless_motion_axes
 
 KEYBOARD_SPEED_KEYS = ('keyboard_forward_speed', 'keyboard_lateral_speed', 'keyboard_yaw_rate')
 VELOCITY_LIMIT_KEYS = ('max_forward_speed', 'max_lateral_speed', 'max_yaw_rate')
+# Unitree SDK button bits in wireless_remote[3] (the high byte of the button field).
+BUTTON_X = 0x04
+BUTTON_Y = 0x08
+WIRELESS_SPEED_STEP = 0.05  # m/s per press
 
 
 def keyboard_speed_settings(config):
@@ -30,29 +34,58 @@ class WirelessCommandGate:
         self.deadzone = config['wireless_deadzone']
         if not 0 <= self.deadzone < 1:
             raise ValueError('wireless_deadzone must be in [0, 1)')
-        self.limits = np.asarray([config[key] for key in VELOCITY_LIMIT_KEYS])
+        self.limits = np.array([config[key] for key in VELOCITY_LIMIT_KEYS], dtype=float)
+        self.max_forward_speed = float(self.limits[0])
+        self.limits[0] = min(0.20, self.max_forward_speed)
+        self.previous_speed_buttons = 0
         self.session = None
         self.waiting_neutral = True
         self.reason = 'waiting for ready'
         self.requested = np.zeros(3)
+        self.header = 'unknown'
+        self.remote_status = 'UNKNOWN'
 
-    def sample(self, remote, session, enabled, radio_available):
+    def is_neutral(self, remote):
+        try:
+            axes = wireless_motion_axes(remote)
+        except (ValueError, TypeError, OverflowError):
+            return False
+        return not remote_estop(remote) and np.all(np.abs(axes) <= self.deadzone)
+
+    def sample(self, remote, session, enabled, *, report=print):
         """Return a velocity or None to discard any pending velocity ramp."""
         if session != self.session:
             self.session = session
             self.waiting_neutral = True
-        if not enabled or not radio_available:
-            self.waiting_neutral = True
-            self.requested = np.zeros(3)
-            self.reason = 'waiting for ready' if not enabled else 'radio stream unavailable'
-            return None
+        self.requested = np.zeros(3)
+        self.header = 'unknown'
+        self.remote_status = 'INVALID'
         try:
-            axes = wireless_motion_axes(remote)
-        except (ValueError, TypeError, OverflowError):
+            packet = bytes(remote)
+            self.header = packet[:2].hex(' ')
+            if packet == bytes(40):
+                self.remote_status = 'NO_SIGNAL'
+            axes = wireless_motion_axes(packet)
+        except (ValueError, TypeError, OverflowError) as error:
             self.waiting_neutral = True
-            self.requested = np.zeros(3)
-            self.reason = 'invalid radio packet'
+            self.reason = str(error)
             return None
+        self.remote_status = 'VALID'
+        buttons = packet[3] & (BUTTON_X | BUTTON_Y)
+        pressed = buttons & ~self.previous_speed_buttons
+        self.previous_speed_buttons = buttons
+        if not enabled:
+            self.waiting_neutral = True
+            self.reason = 'waiting for ready' if self.is_neutral(packet) else 'center sticks'
+            return None
+        if not self.waiting_neutral and pressed and buttons in (BUTTON_X, BUTTON_Y):
+            increase = buttons == BUTTON_Y
+            before = self.limits[0]
+            target = round(before + (WIRELESS_SPEED_STEP if increase else -WIRELESS_SPEED_STEP), 10)
+            self.limits[0] = min(self.max_forward_speed, max(0., target))
+            bound = ' (최대 도달)' if increase else ' (최소 도달)'
+            report(f'[{"Y" if increase else "X"}] 전후진 상한 {before:.2f} → {self.limits[0]:.2f} m/s'
+                   f' / 최대 {self.max_forward_speed:.2f} m/s' + (bound if self.limits[0] == before else ''))
         travel = np.maximum(np.abs(axes) - self.deadzone, 0.) / (1. - self.deadzone)
         self.requested = np.sign(axes) * travel * self.limits
         if self.waiting_neutral and np.any(travel):

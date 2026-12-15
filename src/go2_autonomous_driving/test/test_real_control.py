@@ -79,6 +79,7 @@ def test_remote_stop_requires_l2_and_b():
 
 def test_sdk_wireless_frame_offsets_signs_and_estop():
     packet = bytearray(40)
+    packet[:2] = b'\x55\x51'
     packet[2:4] = b'\x20\x02'
     for offset, value in [(4, .25), (8, -.5), (12, .75), (16, 1.), (20, -.125)]:
         struct.pack_into('<f', packet, offset, value)
@@ -86,9 +87,12 @@ def test_sdk_wireless_frame_offsets_signs_and_estop():
     np.testing.assert_array_equal(wireless_motion_axes(packet), [-.125, -.25, .5])
 
 
-@pytest.mark.parametrize('bad', [bytes(39), bytes(41), struct.pack('<4x5f16x', 0, 0, 0, 0, math.nan),
-                                 struct.pack('<4x5f16x', 0, math.inf, 0, 0, 0),
-                                 struct.pack('<4x5f16x', 1.01, 0, 0, 0, 0)])
+@pytest.mark.parametrize('bad', [
+    bytes(39), bytes(41), bytes(40), b'\x51\x55' + bytes(38),
+    b'\x55\x51' + struct.pack('<2x5f16x', 0, 0, 0, 0, math.nan),
+    b'\x55\x51' + struct.pack('<2x5f16x', 0, math.inf, 0, 0, 0),
+    b'\x55\x51' + struct.pack('<2x5f16x', 1.01, 0, 0, 0, 0),
+])
 def test_invalid_wireless_frame(bad):
     with pytest.raises(ValueError):
         wireless_motion_axes(bad)

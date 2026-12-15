@@ -22,7 +22,8 @@ class ClosedLoopBackend(Backend):
         super().__init__(robot, session, input_name)
         if self.input_source == 'wireless':
             self.wireless = WirelessCommandGate(self.config)
-            self.ready_instruction = 'center the remote sticks, then use the sticks to move.'
+            self.ready_instruction = ('center the sticks, then use them to move. '
+                                      'Y/X raise/lower the forward/backward limit by 0.05 m/s.')
         else:
             self.direct = DirectCommandGate(self.config)
         self.command_ramp = VelocityRamp(self.config['command_acceleration'], self.config['command_deceleration'],
@@ -35,33 +36,31 @@ class ClosedLoopBackend(Backend):
         self.trace = deque(maxlen=100)
         self.tracking_failure = None
         self.telemetry_sequence = 0
-        print('CLOSED LOOP: measured IMU/joints -> trained policy -> real joint targets.\n'
-              'MuJoCo displays measured state only; viewer startup/exit does not control motors.', flush=True)
+        if session is not None:
+            print('CLOSED LOOP: measured IMU/joints -> trained policy -> real joint targets.\n'
+                  'MuJoCo displays measured state only; viewer startup/exit does not control motors.', flush=True)
 
     def navigation_ready(self):
         # No odometry or cloud dependency. checked_state() supplies the fault guards.
         return self.robot.state is not None and time.monotonic() - self.robot.state_time < self.config['state_timeout']
 
     def ready_to_arm(self):
+        if not super().ready_to_arm():
+            return False
         if self.input_source == 'wireless' and self.execute:
-            last_radio, _ = self.robot.radio_stream
-            if time.monotonic() - last_radio > self.config['command_timeout']:
-                return False
-        return super().ready_to_arm()
+            return self.wireless.is_neutral(self.robot.state.wireless_remote)
+        return True
 
     def command_sample(self, state=None):
         if self.input_source == 'wireless':
-            last_radio, generation = self.robot.radio_stream
-            fresh = time.monotonic() - last_radio <= self.config['command_timeout']
-            # Allow inspecting raw LowState sticks in dry-run on firmware that
-            # never publishes the dedicated topic. Once seen, enforce its timeout.
-            preview = not self.execute and generation == 0
-            session = (self.session_id, generation)
+            session = (self.session_id, self.robot.wireless_losses)
+            ready = self.phase == self.ready_label if self.execute else self.phase in ('DRY READY', 'REMOTE CHECK')
+            enabled = self.navigation_ready() and ready
             if self.wireless.session != session:
                 self.command_ramp.reset()
-            enabled = self.navigation_ready() and self.phase == (
-                self.ready_label if self.execute else 'DRY READY')
-            requested = self.wireless.sample(state.wireless_remote, session, enabled, fresh or preview)
+                # Don't unlock using a pre-loss frame superseded by the DDS callback.
+                enabled = enabled and state is self.robot.state
+            requested = self.wireless.sample(state.wireless_remote, session, enabled, report=self.report_status)
             self.requested_command = self.wireless.requested
             if requested is None:
                 self.command_ramp.reset()
@@ -87,6 +86,26 @@ class ClosedLoopBackend(Backend):
             self.command_ramp.reset()
             return np.zeros(3)
         return self.command_ramp.step(self.requested_command)
+
+    def check_remote(self, seconds):
+        """Observe stick commands without running the standing policy on a resting robot."""
+        self.phase = 'REMOTE CHECK'
+        print('REMOTE CHECK: input only. No policy inference or motor output. '
+              'The built-in controller may still respond to the remote.', flush=True)
+        start = next_report = time.monotonic()
+        previous = None
+        while not self.stop.is_set():
+            now = time.monotonic()
+            if seconds is not None and now - start >= seconds:
+                break
+            state, _, _ = self.robot.checked_state()
+            self.command = self.command_sample(state)
+            current = (self.wireless.remote_status, self.wireless.waiting_neutral, self.robot.wireless_losses)
+            if current != previous or now >= next_report:
+                print(f't={now-start:.3f}s {self.status()}', flush=True)
+                previous = current
+                next_report = now + 1.
+            self.stop.wait(self.mapping.meta['step_dt'])
 
     def policy_targets(self, output, obs, measured_q, stamp, reset):
         # Validate the raw model output before smoothing: out-of-range actions
@@ -131,15 +150,18 @@ class ClosedLoopBackend(Backend):
     def status(self):
         age = (time.monotonic() - self.robot.state_time) * 1000
         if self.input_source == 'wireless':
-            stamp, generation = self.robot.radio_stream
-            radio_age = f'{time.monotonic() - stamp:.3f}s' if generation else 'never'
-            detail = (f'radio_age={radio_age} radio_generation={generation} '
+            stamp = self.robot.radio_topic_time
+            topic_age = f'{time.monotonic() - stamp:.3f}s' if np.isfinite(stamp) else 'never'
+            detail = (f'remote={self.wireless.remote_status} header=[{self.wireless.header}] '
+                      f'vx_limit={self.wireless.limits[0]:.2f}/{self.wireless.max_forward_speed:.2f}m/s '
+                      f'losses={self.robot.wireless_losses} radio_topic_age={topic_age} '
                       f'waiting_neutral={self.wireless.waiting_neutral} input=[{self.wireless.reason}]')
         else:
             detail = f'keyboard=[{self.direct.reason}]'
+        command_label = 'ramped_cmd' if self.phase == 'REMOTE CHECK' else 'policy_cmd'
         return (f'phase=[{self.phase}] state_age_ms={age:.1f} '
                 f'requested_cmd={np.round(self.requested_command, 3).tolist()} '
-                f'policy_cmd={np.round(self.command, 3).tolist()} input_source={self.input_source} '
+                f'{command_label}={np.round(self.command, 3).tolist()} input_source={self.input_source} '
                 f'{detail} viewer_error={self.navigation_fault}')
 
     def telemetry(self):
@@ -162,10 +184,17 @@ class ClosedLoopBackend(Backend):
                     ready=self.phase in ('DRY READY', self.ready_label) and self.navigation_ready(),
                     position_mode='fixed_for_display', policy_steps=self.policy_steps)
         data['peak_publish_timing'] = getattr(self.robot, 'peak_publish_timing', None)
-        data.update(keyboard_speed_settings(self.config))
+        data['input_source'] = self.input_source
+        if self.input_source == 'wireless':
+            data.update(remote=self.wireless.remote_status, wireless_header=self.wireless.header,
+                        waiting_neutral=self.wireless.waiting_neutral, wireless_losses=self.robot.wireless_losses)
+            data['ready'] = data['ready'] and not self.wireless.waiting_neutral
+        else:
+            data.update(keyboard_speed_settings(self.config))
         payload = json.dumps(data, allow_nan=False, separators=(',', ':')).encode()
-        for port in (self.config['telemetry_port'], self.config['keyboard_status_port']):
-            self.sender.sendto(payload, ('127.0.0.1', port))
+        self.sender.sendto(payload, ('127.0.0.1', self.config['telemetry_port']))
+        if self.input_source == 'keyboard':
+            self.sender.sendto(payload, ('127.0.0.1', self.config['keyboard_status_port']))
         self.telemetry_sequence += 1
         self.telemetry_time = stamp
         self.telemetry_ms = (time.monotonic() - now) * 1000
@@ -175,6 +204,7 @@ class ClosedLoopBackend(Backend):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--input-source', choices=('keyboard', 'wireless'), default='keyboard')
+    parser.add_argument('--check-remote', action='store_true', help='Inspect wireless input without running the policy')
     parser.add_argument('--checkpoint', type=Path, required=True)
     parser.add_argument('--policy-dir', type=Path, required=True)
     parser.add_argument('--config', type=Path, required=True)

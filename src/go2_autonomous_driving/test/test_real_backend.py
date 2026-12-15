@@ -17,7 +17,8 @@ from go2_autonomous_driving.real.real_control import pack_low_command, wire_crc
 
 
 @pytest.mark.parametrize('expected,actual', [(48, 47), (47, 48)])
-def test_wrong_onnx_input_size_is_rejected_before_ros_init(tmp_path, monkeypatch, expected, actual):
+@pytest.mark.parametrize('source', ['keyboard', 'wireless'])
+def test_wrong_onnx_input_size_is_rejected_before_ros_init(tmp_path, monkeypatch, expected, actual, source):
     from go2_autonomous_driving.real import real_robot
     (tmp_path / 'config.json').write_text('{}')
     (tmp_path / 'policy.onnx').write_bytes(b'fake-onnx-for-shape-check')
@@ -32,7 +33,7 @@ def test_wrong_onnx_input_size_is_rejected_before_ros_init(tmp_path, monkeypatch
         pytest.fail('ROS must not initialize when policy shape is incompatible')
     monkeypatch.setattr(real_robot.rclpy, 'init', forbidden)
     args = SimpleNamespace(config=tmp_path / 'config.json', policy_dir=tmp_path,
-                           checkpoint=tmp_path / 'model.pt', execute=True)
+                           checkpoint=tmp_path / 'model.pt', input_source=source, execute=True)
     with pytest.raises(RuntimeError, match=f'Expected {expected} observations'):
         real_robot.run(args, requires_navigation=False,
                        mapping_factory=lambda meta: SimpleNamespace(observation_size=expected))

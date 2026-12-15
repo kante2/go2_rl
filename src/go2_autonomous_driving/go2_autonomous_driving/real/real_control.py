@@ -90,6 +90,12 @@ def wireless_motion_axes(remote):
     packet = bytes(remote)
     if len(packet) != 40:
         raise ValueError('Expected 40 wireless_remote bytes')
+    # Observed on this Go2 during ON/OFF/ON testing. A zero frame must never
+    # count as a neutral stick sample, even when LowState itself is fresh.
+    if packet == bytes(40):
+        raise ValueError('empty wireless packet')
+    if packet[:2] != b'\x55\x51':
+        raise ValueError('unexpected wireless header')
     # Two header bytes, two button bytes, then little-endian lx, rx, ry, L2, ly.
     lx, rx, ry, trigger, ly = struct.unpack_from('<5f', packet, 4)
     if not all(-1 <= axis <= 1 for axis in (lx, rx, ry, trigger, ly)):
@@ -130,8 +136,13 @@ class PolicyMapping:
         if clip is not None:
             action = np.clip(action, -clip, clip)
         targets = self.default + self.scale * action
-        if np.any(targets < self.limits[:, 0]) or np.any(targets > self.limits[:, 1]):
-            raise ValueError('Policy target outside joint limits')
+        outside = (targets < self.limits[:, 0]) | (targets > self.limits[:, 1])
+        if np.any(outside):
+            index = int(np.argmax(outside))
+            joint = self.meta['joint_names'][index] if 'joint_names' in self.meta else index
+            lower, upper = self.limits[index]
+            raise ValueError(f'Policy target outside joint limits: joint={joint} target={targets[index]:.3f} '
+                             f'allowed=[{lower:.3f}, {upper:.3f}] rad')
         return action, self.to_sdk(targets)
 
     def to_sdk(self, values):

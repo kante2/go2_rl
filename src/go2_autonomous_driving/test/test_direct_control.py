@@ -28,77 +28,163 @@ def baseline_metadata():
     return json.loads((project / 'artifacts/go2_real/baseline' / digest / 'policy.json').read_text())
 
 
-def radio_packet(lx=0., rx=0., ly=0.):
-    return struct.pack('<4x5f16x', lx, rx, 0., 0., ly)
+def radio_packet(lx=0., rx=0., ly=0., buttons=0):
+    return struct.pack('<2sH5f16x', b'\x55\x51', buttons, lx, rx, 0., 0., ly)
 
 
 def test_wireless_deadzone_limits_and_reconnection(config):
     config.update(wireless_deadzone=.125, max_forward_speed=.6)
     gate = WirelessCommandGate(config)
     full = radio_packet(-1., 1., 1.)
-    assert gate.sample(full, 1, True, True) is None
-    np.testing.assert_array_equal(gate.sample(radio_packet(.125, -.125), 1, True, True), 0.)
-    expected = [.6, config['max_lateral_speed'], -config['max_yaw_rate']]
+    assert gate.sample(full, 1, True) is None
+    np.testing.assert_array_equal(gate.sample(radio_packet(.125, -.125), 1, True), 0.)
+    expected = [.2, config['max_lateral_speed'], -config['max_yaw_rate']]
     for _ in range(3):
-        np.testing.assert_allclose(gate.sample(full, 1, True, True), expected)
-    np.testing.assert_allclose(gate.sample(radio_packet(ly=-.5625), 1, True, True), [-.3, 0., 0.])
-    assert gate.sample(full, 1, True, False) is None
+        np.testing.assert_allclose(gate.sample(full, 1, True), expected)
+    np.testing.assert_allclose(gate.sample(radio_packet(ly=-.5625), 1, True), [-.1, 0., 0.])
+    assert gate.sample(bytes(40), 1, True) is None
+    assert gate.remote_status == 'NO_SIGNAL'
     np.testing.assert_array_equal(gate.requested, 0.)
-    assert gate.sample(full, 2, True, True) is None
-    np.testing.assert_array_equal(gate.sample(radio_packet(), 2, True, True), 0.)
-    np.testing.assert_allclose(gate.sample(full, 2, True, True), expected)
-    assert gate.sample(bytes(10), 2, True, True) is None
-    assert gate.sample(full, 2, True, True) is None
+    assert gate.sample(full, 2, True) is None
+    np.testing.assert_array_equal(gate.sample(radio_packet(), 2, True), 0.)
+    np.testing.assert_allclose(gate.sample(full, 2, True), expected)
+    assert gate.sample(bytes(10), 2, True) is None
+    assert gate.sample(full, 2, True) is None
 
 
-def test_wireless_backend_uses_checked_frame_and_resets_ramp(config):
+def test_wireless_xy_speed_steps_boundaries_and_logs(config):
+    config['max_forward_speed'] = .28
+    gate = WirelessCommandGate(config)
+    x, y = 1 << 10, 1 << 11  # SDK 16-bit button field
+    messages = []
+    def sample(buttons=0, **axes):
+        return gate.sample(radio_packet(buttons=buttons, **axes), 1, True, report=messages.append)
+
+    sample()
+    np.testing.assert_array_equal(sample(y), [0, 0, 0])
+    np.testing.assert_allclose(sample(y, ly=1., lx=-1., rx=1.), [.25, .15, -.35])
+    np.testing.assert_allclose(sample(y, ly=-1.), [-.25, 0., 0.])
+    assert len(messages) == 1 and '[Y]' in messages[0] and '0.20 → 0.25' in messages[0]
+    sample()
+    np.testing.assert_allclose(sample(y, ly=1.), [.28, 0., 0.])
+    sample()
+    sample(y)
+    assert '최대 도달' in messages[-1]
+    for expected in [.23, .18, .13, .08, .03, 0., 0.]:
+        sample()
+        np.testing.assert_allclose(sample(x, ly=-1., lx=-1.), [-expected, .15, 0.])
+    assert len(messages) == 10 and '[X]' in messages[-1] and '최소 도달' in messages[-1]
+
+
+def test_wireless_speed_buttons_require_new_press_after_loss_or_startup(config):
+    config['max_forward_speed'] = .12
+    gate = WirelessCommandGate(config)
+    x, y = 1 << 10, 1 << 11
+    messages = []
+    def sample(buttons, session=1, enabled=True, ly=0.):
+        return gate.sample(radio_packet(buttons=buttons, ly=ly), session, enabled, report=messages.append)
+
+    assert sample(x, enabled=False) is None
+    sample(x)
+    np.testing.assert_allclose(sample(x, ly=1.), [.12, 0., 0.])
+    sample(0)
+    sample(x | y)
+    sample(x)
+    assert not messages
+    sample(0)
+    np.testing.assert_allclose(sample(x, ly=1.), [.07, 0., 0.])
+    assert gate.sample(bytes(40), 2, True, report=messages.append) is None
+    assert sample(y, 2, ly=1.) is None
+    sample(y, 2)
+    np.testing.assert_allclose(sample(y, 2, ly=1.), [.07, 0., 0.])
+    sample(0, 2)
+    np.testing.assert_allclose(sample(y, 2, ly=1.), [.12, 0., 0.])
+    assert len(messages) == 2
+
+
+def test_measured_neutral_and_off_frames(config):
+    gate = WirelessCommandGate(config)
+    neutral = bytes.fromhex('55510000000000007a749f3a00000000000000008365c3ba0000000000000000000000000000042c')
+    assert gate.is_neutral(neutral)
+    np.testing.assert_array_equal(gate.sample(neutral, 1, True), 0.)
+    assert gate.remote_status == 'VALID'
+    assert gate.header == '55 51'
+    for bad in (bytes(40), b'\x55\x50' + neutral[2:], radio_packet(ly=float('nan'))):
+        assert not gate.is_neutral(bad)
+        assert gate.sample(bad, 1, True) is None
+        assert gate.waiting_neutral
+        assert gate.sample(radio_packet(ly=1.), 1, True) is None
+        np.testing.assert_array_equal(gate.sample(neutral, 1, True), 0.)
+
+
+@pytest.mark.parametrize('execute', [False, True])
+def test_wireless_backend_uses_checked_frame_and_resets_ramp(config, execute):
     pytest.importorskip('unitree_go')
     from go2_autonomous_driving.real.real_closed_loop import ClosedLoopBackend
     from go2_autonomous_driving.real.real_robot import Robot
-    neutral = SimpleNamespace(wireless_remote=radio_packet())
-    travel = SimpleNamespace(wireless_remote=radio_packet(ly=1.))
+    from go2_autonomous_driving.real.real_control import pack_low_state, wire_crc
+    from unitree_go.msg import LowState
     config.update(input_source='wireless')
     robot = SimpleNamespace(config=config, mapping=SimpleNamespace(meta={'step_dt': .02}),
-                            state=neutral, state_time=time.monotonic(), radio_stream=(-float('inf'), 0))
+                            last_tick=None, state_count=0, bad_crc=0, wireless_losses=0,
+                            wireless_valid=False, radio_topic_time=-float('inf'))
+
+    def receive(packet):
+        state = LowState()
+        state.tick = robot.state_count + 1
+        state.wireless_remote = list(packet)
+        state.crc = wire_crc(pack_low_state(state))
+        Robot.on_state(robot, state)
+        return state
+
     backend = ClosedLoopBackend(robot, None, None)
     try:
         assert backend.receiver is None
-        backend.execute = True
-        assert not backend.ready_to_arm()
-        Robot.on_radio(robot, None)
+        backend.execute = execute
+        receive(bytes(40))
+        assert backend.ready_to_arm() == (not execute)
+        travel = radio_packet(ly=1.)
+        receive(travel)
+        assert backend.ready_to_arm() == (not execute)
+        neutral = receive(radio_packet())
         assert backend.ready_to_arm()
         np.testing.assert_array_equal(backend.command_sample(neutral), 0.)
-        backend.phase = backend.ready_label
-        np.testing.assert_array_equal(backend.command_sample(travel), 0.)
+        backend.phase = backend.ready_label if execute else 'DRY READY'
+        np.testing.assert_array_equal(backend.command_sample(receive(travel)), 0.)
         assert backend.wireless.waiting_neutral
-        backend.command_sample(neutral)
+        backend.command_sample(receive(radio_packet()))
+        # The diagnostic topic can remain silent or resume without interrupting walking.
         for i in range(1, 4):
-            np.testing.assert_allclose(backend.command_sample(travel), [.01*i, 0, 0])
-        np.testing.assert_allclose(backend.command_sample(neutral), [.02, 0, 0])
-        # LowState stays fresh during radio loss, even if it holds a travel command.
-        robot.radio_stream = (time.monotonic() - 1., 1)
-        np.testing.assert_array_equal(backend.command_sample(travel), 0.)
+            if i == 2:
+                Robot.on_radio(robot, None)
+            np.testing.assert_allclose(backend.command_sample(receive(travel)), [.01*i, 0, 0])
+        np.testing.assert_allclose(backend.command_sample(receive(radio_packet())), [.02, 0, 0])
+        # Even a fresh diagnostic topic cannot mask loss in LowState.
+        np.testing.assert_array_equal(backend.command_sample(receive(bytes(40))), 0.)
         assert backend.wireless.waiting_neutral
-        Robot.on_radio(robot, None)
-        np.testing.assert_array_equal(backend.command_sample(travel), 0.)
-        backend.command_sample(neutral)
-        np.testing.assert_allclose(backend.command_sample(travel), [.01, 0, 0])
-        # If loss and recovery straddle two policy samples, the callback still
-        # records the gap and the resumed tilted stick must not enable travel.
-        robot.radio_stream = (time.monotonic() - 1., 2)
-        Robot.on_radio(robot, None)
-        np.testing.assert_array_equal(backend.command_sample(travel), 0.)
+        assert 'remote=NO_SIGNAL' in backend.status()
+        np.testing.assert_array_equal(backend.command_sample(receive(travel)), 0.)
+        backend.command_sample(receive(radio_packet()))
+        np.testing.assert_allclose(backend.command_sample(receive(travel)), [.01, 0, 0])
+        # Both loss and recovery between policy samples must still latch the stop.
+        receive(bytes(40))
+        receive(bytes(40))
+        assert robot.wireless_losses == 2
+        np.testing.assert_array_equal(backend.command_sample(receive(travel)), 0.)
+        assert backend.wireless.waiting_neutral
+        assert 'header=[55 51]' in backend.status()
     finally:
         backend.close()
 
 
-def test_unverified_wireless_execute_stops_before_robot_setup(config, tmp_path):
+@pytest.mark.parametrize('source,execute', [('keyboard', False), ('wireless', True)])
+def test_remote_check_rejects_incompatible_modes(config, tmp_path, source, execute):
     pytest.importorskip('unitree_go')
     from go2_autonomous_driving.real.real_robot import run
     path = tmp_path / 'config.json'
     path.write_text(json.dumps(config))
-    with pytest.raises(RuntimeError, match='pending hardware verification'):
-        run(SimpleNamespace(config=path, input_source='wireless', execute=True))
+    with pytest.raises(ValueError, match='--check-remote'):
+        run(SimpleNamespace(config=path, input_source=source, execute=execute, check_remote=True))
 
 
 def frame(stamp=100., session='backend', **changes):

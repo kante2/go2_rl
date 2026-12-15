@@ -136,6 +136,18 @@ PYTHONPATH="/home/kante/go2_rl/src/go2_autonomous_driving:${PYTHONPATH:-}" \
 추가하면 명령 0으로 장시간 제어를 검사한다. `--fault motor_deadline`은 가상 프로세스의
 DDS 송신에 한 번 25ms 지연을 넣어 10ms 보호 정지·상세 기록·damping을 확인한다.
 
+## 무선 조종기의 전후진 속도 조절
+
+`scripts/go2/rl_walk_wireless_remote.sh`에서 **Y**를 한 번 누르면 전진·후진 속도 상한이 0.05 m/s 올라가고 **X**를 누르면 같은 만큼 내려갑니다. 현재 상한은 0부터 실행 시 지정한 `--speed`까지 조절할 수 있습니다. 시작값은 0.20 m/s와 `--speed` 중 작은 값입니다. `--speed`를 생략하면 `config/real_closed_loop.json`의 `max_forward_speed`가 최대값입니다.
+
+`REAL POLICY READY` 이후 스틱 중립을 확인하면 버튼을 사용할 수 있습니다. X/Y를 길게 눌러도 한 번만 반영하며 두 버튼을 함께 누르면 조절을 건너뜁니다. 스틱이 중립이면 속도 명령은 0이고, 이동 중 조절하면 기존 가감속 제한을 거쳐 전후진에 반영됩니다. 횡이동과 회전은 각각 `--lateral-speed`와 `--yaw-rate`로 설정합니다.
+
+버튼을 누르면 터미널에 `[Y] 전후진 상한 0.20 → 0.25 m/s / 최대 0.40 m/s`처럼 표시됩니다. 주기 로그의 `vx_limit`에서도 현재 상한과 최대 상한을 볼 수 있습니다. 같은 표시를 모터 출력 없이 확인하려면 저장소 루트에서 다음 명령을 실행합니다.
+
+```bash
+GO2_NETWORK_INTERFACE=enx00e04c6805b0 bash scripts/go2/rl_walk_wireless_remote.sh --model 34997 --speed 0.40 --check-remote --seconds 30
+```
+
 ## 실로봇 환경 준비와 기본 모드 복구
 
 처음 설치할 때는 `bash scripts/setup_go2_docker.sh`로 공식 Unitree 메시지·CycloneDDS·ONNX Runtime이 포함된 이미지를 빌드한 뒤 `bash scripts/prepare_go2_real_robot.sh`로 ONNX 변환·매핑 파일을 준비합니다. 호스트 Conda·가상환경·ROS는 필요하지 않습니다. `model_10000.pt`는 `src/go2_autonomous_driving/model_pt/`에 배치합니다. 체크포인트를 바꾸면 다시 준비하여 PT·ONNX·매핑의 해시를 일치시킵니다. 파일 내용이 같고 위치만 바뀐 경우에는 ONNX를 다시 변환할 필요가 없습니다.
@@ -148,7 +160,13 @@ damping으로 종료되면 로봇을 지지하고 학습 제어기를 종료한 
 bash /home/kante/go2_rl/scripts/recover_go2_normal.sh --restore
 ```
 
-`--restore` 없이 실행하면 현재 모드만 읽습니다. 학습 제어기의 모터 송신이 활성화되어 있으면 복구를 거부합니다.
+옵션 없이 실행하면 현재 모드만 조회합니다. 무선 입력을 검사할 때는 로봇이 주저앉을 수 있으므로 몸체를 먼저 지지하고 다른 제어기를 종료합니다. 저장소 루트에서 다음 명령을 실행하고 터미널에 `RELEASE`를 입력하면 기본 제어권을 해제합니다. 이 명령은 MotionSwitcher만 사용합니다.
+
+```bash
+GO2_NETWORK_INTERFACE=enx00e04c6805b0 bash scripts/recover_go2_normal.sh --release
+```
+
+`NORMAL RELEASED.`가 표시되면 `scripts/go2/rl_walk_wireless_remote.sh --model 34997 --check-remote --seconds 60`으로 조종기 입력을 기록할 수 있습니다. 검사가 끝나면 같은 인터페이스에서 `--restore`로 복구합니다. 제어권 변경 시 학습 제어기의 모터 송신이 활성화되어 있으면 변경을 거부합니다.
 
 가상 로봇 통신 검증은 다음 명령을 사용합니다. DDS domain 94와 loopback `lo`를 강제하여 실제 로봇에 연결하지 않습니다. `--fault estop`, `--fault stale_state`, `--fault keyboard_timeout`, `--fault joint_tracking`, `--fault sigint`로 각 중단 조건을 검사할 수 있습니다.
 
