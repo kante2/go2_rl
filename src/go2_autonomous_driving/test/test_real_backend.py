@@ -16,6 +16,41 @@ from go2_autonomous_driving.real.real_robot import Backend, Robot, MotorCommandB
 from go2_autonomous_driving.real.real_control import pack_low_command, wire_crc
 
 
+@pytest.mark.parametrize('case', ['normal', 'other mode', 'other publisher', 'local publisher',
+                                  'remote interrupted', 'lost reply', 'unconfirmed'])
+def test_normal_return_checks_ownership_and_verifies_even_after_lost_reply(case, monkeypatch):
+    clock = iter(range(0, 60, 2))
+    monkeypatch.setattr(time, 'monotonic', lambda: next(clock))
+    monkeypatch.setattr(time, 'sleep', lambda _: None)
+    names = {'normal': 'normal', 'other mode': 'ai'}
+    calls = []
+    def motion_api(api_id, parameter=None):
+        calls.append((api_id, parameter))
+        if api_id == 1002:
+            assert parameter == {'name': 'normal'}
+            raise TimeoutError('lost acknowledgement')
+        if case == 'lost reply' and len(calls) > 2:
+            return {'name': 'normal'}
+        return {'name': names.get(case, '')}
+    def check_request():
+        if case == 'remote interrupted':
+            raise RuntimeError('remote lost')
+    robot = SimpleNamespace(motor_publisher=object() if case == 'local publisher' else None,
+                            get_name=lambda: 'self', motion_api=motion_api,
+                            get_publishers_info_by_topic=lambda topic: [SimpleNamespace(
+                                node_name='go2_learned_robot_other')] if case == 'other publisher' else [])
+    if case in ('normal', 'lost reply'):
+        Robot.restore_normal(robot, check_request)
+    else:
+        with pytest.raises(RuntimeError):
+            Robot.restore_normal(robot, check_request)
+    ids = [api for api, _ in calls]
+    if case in ('lost reply', 'unconfirmed'):
+        assert ids[:2] == [1001, 1002] and ids[2:] and set(ids[2:]) == {1001}
+    else:
+        assert ids == ([] if case == 'local publisher' else [1001])
+
+
 @pytest.mark.parametrize('expected,actual', [(48, 47), (47, 48)])
 @pytest.mark.parametrize('source', ['keyboard', 'wireless'])
 def test_wrong_onnx_input_size_is_rejected_before_ros_init(tmp_path, monkeypatch, expected, actual, source):

@@ -6,15 +6,22 @@ Sport body linear velocity is added to LowState q/dq, gyro and attitude.
 from pathlib import Path
 import xml.etree.ElementTree as ET
 import numpy as np
-from scipy.spatial.transform import Rotation
 
 LEGS=('fr','fl','rr','rl')
-MODEL_PATH=Path(__file__).resolve().parent/'models/go2_description.urdf'
+MODEL_PATH=Path(__file__).resolve().parents[1]/'models/go2_description.urdf'
 MODEL_SOURCE='https://github.com/unitreerobotics/unitree_ros/blob/master/robots/go2_description/urdf/go2_description.urdf'
 
 
 def _vector(element,attribute,default='0 0 0'):
     return np.fromstring(element.get(attribute,default) if element is not None else default,sep=' ')
+
+
+def _axis_rotation(axis, angles):
+    """Rodrigues rotation around a unit URDF joint axis, batched over joint angles."""
+    x, y, z = axis
+    cross = np.array([[0., -z, y], [z, 0., -x], [-y, x, 0.]])
+    angles = np.asarray(angles)[..., None, None]
+    return np.eye(3) + np.sin(angles) * cross + (1. - np.cos(angles)) * (cross @ cross)
 
 
 class Go2Kinematics:
@@ -36,7 +43,10 @@ class Go2Kinematics:
                 moving=joint.get('type')=='revolute'
                 if moving:
                     axis=axis/np.linalg.norm(axis)
-                chain.append((xyz,Rotation.from_euler('xyz',rpy).as_matrix(),axis,moving))
+                roll, pitch, yaw = rpy
+                fixed = (_axis_rotation((0, 0, 1), yaw) @ _axis_rotation((0, 1, 0), pitch)
+                         @ _axis_rotation((1, 0, 0), roll))
+                chain.append((xyz,fixed,axis,moving))
             if sum(item[3] for item in chain)!=3:
                 raise ValueError('expected three revolute joints per leg')
             self.chains[leg]=chain
@@ -52,7 +62,7 @@ class Go2Kinematics:
             rot=rot@fixed
             if moving:
                 axes.append(np.einsum('nij,j->ni',rot,axis));origins.append(pos.copy())
-                rot=rot@Rotation.from_rotvec(q[:,j,None]*axis).as_matrix();j+=1
+                rot=rot@_axis_rotation(axis,q[:,j]);j+=1
         jacobian=np.stack([np.cross(axis,pos-origin) for axis,origin in zip(axes,origins)],axis=2)
         return pos,jacobian
 
@@ -70,6 +80,7 @@ def world_foot_velocity(position,relative,gyro,rotation,body_velocity,velocity_f
 
 
 def add_foot_kinematics(frame,model=None,velocity_frame='body'):
+    from scipy.spatial.transform import Rotation
     model=model or Go2Kinematics()
     result=frame.copy()
     quaternion=frame[[f'ls_quaternion_{x}' for x in ('w','x','y','z')]].to_numpy(float)

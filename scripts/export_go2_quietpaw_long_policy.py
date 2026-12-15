@@ -86,7 +86,9 @@ def main():
     args = parser.parse_args()
     torch.set_num_threads(1)
     checkpoint = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
-    actor, agent, condition = load_actor(checkpoint)
+    actor, agent, condition, family = load_actor(checkpoint)
+    if family != "quietpaw":
+        raise ValueError("Expected a QuietPaw LongStride checkpoint")
 
     from mjlab.rl import RslRlVecEnvWrapper
     from mjlab.rl.exporter_utils import get_base_metadata

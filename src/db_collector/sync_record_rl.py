@@ -96,15 +96,11 @@ class DiskStream:
         return np.memmap(self.path, dtype=self.dtype, mode="r", shape=(self.count,))
 
 
-class RemoteAudio:
-    """host가 None이면 이 PC의 마이크, 아니면 SSH로 원격 마이크를 녹음한다."""
+class PcmCapture:
+    """Read complete mono PCM16 samples from local ALSA or a remote arecord."""
 
-    def __init__(self, host, device, directory):
+    def __init__(self, host, device):
         self.host = host
-        self.path = directory / "audio.raw"
-        self.clock = DiskStream(directory, "audio_clock", SCHEMAS["audio_clock"])
-        self.file = self.path.open("wb")
-        self.samples = 0
         self.first = threading.Event()
         self.error = ""
         self.stderr = tempfile.TemporaryFile()
@@ -150,9 +146,7 @@ class RemoteAudio:
                 pending += data
                 size = len(pending) // 2 * 2
                 if size:
-                    self.file.write(pending[:size])
-                    self.samples += size // 2
-                    self.clock.append((arrived, self.samples))
+                    self.on_pcm(arrived, pending[:size])
                     pending = pending[size:]
                     self.first.set()
         except Exception as exc:
@@ -177,11 +171,26 @@ class RemoteAudio:
             if self.thread.is_alive():
                 raise RuntimeError("오디오 수신 스레드가 종료되지 않았습니다.")
             self.proc.stdout.close()
-        self.file.close()
-        self.clock.close()
         self.stderr.seek(0)
         self.error = "\n".join(filter(None, [self.error, self.stderr.read().decode(errors="replace").strip()]))
         self.stderr.close()
+
+
+class PcmFile:
+    def __init__(self, directory):
+        self.path = directory / "audio.raw"
+        self.clock = DiskStream(directory, "audio_clock", SCHEMAS["audio_clock"])
+        self.file = self.path.open("wb")
+        self.samples = 0
+
+    def on_pcm(self, arrived, data):
+        self.file.write(data)
+        self.samples += len(data) // 2
+        self.clock.append((arrived, self.samples))
+
+    def close_files(self):
+        self.file.close()
+        self.clock.close()
 
     def arrays(self):
         clock = self.clock.array()
@@ -198,6 +207,18 @@ class RemoteAudio:
                 slope = float(estimate)
         t0 = float(np.min(times - slope * ends))
         return audio, slope, t0, times, ends
+
+
+class RemoteAudio(PcmCapture, PcmFile):
+    def __init__(self, host, device, directory):
+        PcmCapture.__init__(self, host, device)
+        PcmFile.__init__(self, directory)
+
+    def stop(self):
+        try:
+            super().stop()
+        finally:
+            self.close_files()
 
 
 def joint_acceleration(tick, dq):

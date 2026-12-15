@@ -1,6 +1,7 @@
 """Local direct-velocity and measured-state protocols; no hardware I/O."""
 import json
 import math
+import time
 import uuid
 
 import numpy as np
@@ -13,6 +14,7 @@ VELOCITY_LIMIT_KEYS = ('max_forward_speed', 'max_lateral_speed', 'max_yaw_rate')
 # Unitree SDK button bits in wireless_remote[3] (the high byte of the button field).
 BUTTON_X = 0x04
 BUTTON_Y = 0x08
+BUTTON_START = 0x04  # wireless_remote[2], low byte of the SDK button field
 WIRELESS_SPEED_STEP = 0.05  # m/s per press
 
 
@@ -36,8 +38,15 @@ class WirelessCommandGate:
             raise ValueError('wireless_deadzone must be in [0, 1)')
         self.limits = np.array([config[key] for key in VELOCITY_LIMIT_KEYS], dtype=float)
         self.max_forward_speed = float(self.limits[0])
-        self.limits[0] = min(0.20, self.max_forward_speed)
+        self.limits[0] = min(0.50, self.max_forward_speed)
         self.previous_speed_buttons = 0
+        self.start_down = False
+        self.record_enabled = bool(config.get('record_port'))
+        self.take_id = 0
+        self.recording = False
+        self.record_stamp = 0.
+        self.record_limit = 0.
+        self.record_reason = 'idle'
         self.session = None
         self.waiting_neutral = True
         self.reason = 'waiting for ready'
@@ -55,6 +64,7 @@ class WirelessCommandGate:
     def sample(self, remote, session, enabled, *, report=print):
         """Return a velocity or None to discard any pending velocity ramp."""
         if session != self.session:
+            self.stop_recording('radio session changed')
             self.session = session
             self.waiting_neutral = True
         self.requested = np.zeros(3)
@@ -67,6 +77,7 @@ class WirelessCommandGate:
                 self.remote_status = 'NO_SIGNAL'
             axes = wireless_motion_axes(packet)
         except (ValueError, TypeError, OverflowError) as error:
+            self.stop_recording('invalid radio packet')
             self.waiting_neutral = True
             self.reason = str(error)
             return None
@@ -74,11 +85,10 @@ class WirelessCommandGate:
         buttons = packet[3] & (BUTTON_X | BUTTON_Y)
         pressed = buttons & ~self.previous_speed_buttons
         self.previous_speed_buttons = buttons
-        if not enabled:
-            self.waiting_neutral = True
-            self.reason = 'waiting for ready' if self.is_neutral(packet) else 'center sticks'
-            return None
-        if not self.waiting_neutral and pressed and buttons in (BUTTON_X, BUTTON_Y):
+        start_down = bool(packet[2] & BUTTON_START)
+        start_pressed = start_down and not self.start_down
+        self.start_down = start_down
+        if enabled and not self.waiting_neutral and pressed and buttons in (BUTTON_X, BUTTON_Y):
             increase = buttons == BUTTON_Y
             before = self.limits[0]
             target = round(before + (WIRELESS_SPEED_STEP if increase else -WIRELESS_SPEED_STEP), 10)
@@ -86,6 +96,26 @@ class WirelessCommandGate:
             bound = ' (최대 도달)' if increase else ' (최소 도달)'
             report(f'[{"Y" if increase else "X"}] 전후진 상한 {before:.2f} → {self.limits[0]:.2f} m/s'
                    f' / 최대 {self.max_forward_speed:.2f} m/s' + (bound if self.limits[0] == before else ''))
+        if start_pressed:
+            if not self.record_enabled:
+                report('[START] 기록 꺼짐. 기록하려면 --check-remote 없이 --record로 실행하세요.')
+            elif not enabled or self.waiting_neutral:
+                report('[START] 기록 대기. READY 후 스틱을 중앙에 두고 START를 뗐다가 다시 누르세요.')
+            elif self.recording:
+                self.stop_recording('START')
+                report(f'[START] 구간 {self.take_id} 저장 요청')
+            else:
+                self.take_id += 1
+                self.recording = True
+                self.record_limit = float(self.limits[0])
+                self.record_stamp = time.monotonic()
+                self.record_reason = 'START'
+                report(f'[START] 구간 {self.take_id} 기록 시작 요청')
+        if not enabled:
+            self.stop_recording('input unavailable')
+            self.waiting_neutral = True
+            self.reason = 'waiting for ready' if self.is_neutral(packet) else 'center sticks'
+            return None
         travel = np.maximum(np.abs(axes) - self.deadzone, 0.) / (1. - self.deadzone)
         self.requested = np.sign(axes) * travel * self.limits
         if self.waiting_neutral and np.any(travel):
@@ -94,6 +124,12 @@ class WirelessCommandGate:
         self.waiting_neutral = False
         self.reason = 'active'
         return self.requested
+
+    def stop_recording(self, reason):
+        if self.recording:
+            self.recording = False
+            self.record_stamp = time.monotonic()
+            self.record_reason = reason
 
 
 class DirectCommandGate:

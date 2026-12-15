@@ -41,18 +41,21 @@ def main():
     parser.add_argument('--fault', choices=('none', 'sigint', 'estop', 'stale_state',
                                           'keyboard_timeout', 'joint_tracking', 'motor_deadline'), default='none')
     parser.add_argument('--closed-loop', action='store_true', help='Compatibility flag; closed loop is the default')
-    parser.add_argument('--quietpaw', action='store_true', help='Test the isolated 48-input QuietPaw controller')
+    parser.add_argument('--quietpaw', action='store_true', help='Test the shared 48-input QuietPaw/QPace controller')
     parser.add_argument('--checkpoint', type=Path)
     parser.add_argument('--policy-dir', type=Path)
     parser.add_argument('--quietness', type=float, default=.5)
     parser.add_argument('--seconds', type=float, default=8., help='Motor-loop duration; minimum 8 seconds')
     parser.add_argument('--no-keyboard', action='store_true', help='Observe zero command without sending key intents')
+    parser.add_argument('--wireless-return', action='store_true', help='Use a neutral wireless SELECT hold after READY')
     parser.add_argument('--report', type=Path, help='Save timings and any fault to a persistent JSON report')
     args = parser.parse_args()
     if not np.isfinite(args.seconds) or args.seconds < 8:
         parser.error('--seconds must be finite and at least 8')
     if args.no_keyboard and args.fault == 'keyboard_timeout':
         parser.error('keyboard_timeout requires the fake keyboard sender')
+    if args.wireless_return and args.fault not in ('none', 'estop'):
+        parser.error('--wireless-return supports --fault none or estop')
     project = Path(__file__).resolve().parents[1]
     policy_dir = args.policy_dir or project / ('artifacts/go2_real_quietpaw' if args.quietpaw else 'artifacts/go2_real')
     checkpoint = args.checkpoint or project / 'src/go2_autonomous_driving/model_pt' / (
@@ -72,12 +75,19 @@ def main():
         calls.append(msg.header.identity.api_id)
         if msg.header.identity.api_id == 1003:
             mode[0] = ''
+        if msg.header.identity.api_id == 1002:
+            assert args.wireless_return and not mode[0]
+            assert json.loads(msg.parameter) == {'name': 'normal'}
+            assert last_cmd and all(m.kp == 0 and m.kd == 2 for m in last_cmd[0].motor_cmd[:12])
+            mode[0] = 'normal'
         response = Response()
         response.header.identity = msg.header.identity
         response.data = json.dumps(dict(form='0', name=mode[0]))
         response_pub.publish(response)
 
     def command(msg):
+        if 1002 in calls:
+            assert msg.crc == 0, 'Received an RL LowCmd after SelectMode'
         if not mode[0]:
             motor_times.append(time.monotonic())
             last_cmd[:] = [msg]
@@ -89,6 +99,9 @@ def main():
     node.create_subscription(Request, '/api/motion_switcher/request', request, 10)
     node.create_subscription(LowCmd, '/lowcmd', command, qos_profile_sensor_data)
     state = LowState()
+    ready_at = None
+    if args.wireless_return:
+        state.wireless_remote[0], state.wireless_remote[1] = 0x55, 0x51
     state.head = [0xFE, 0xEF]
     state.imu_state.quaternion = [1., 0., 0., 0.]
     for motor, q in zip(state.motor_state, mapping.to_sdk(mapping.default)):
@@ -97,6 +110,8 @@ def main():
     state.bms_state.soc = 100
 
     def state_tick():
+        if args.wireless_return and ready_at is not None and time.monotonic() - ready_at > .3:
+            state.wireless_remote[2] = 0x08
         if fault_active and args.fault == 'stale_state':
             return
         if fault_active and args.fault == 'estop':
@@ -129,6 +144,8 @@ def main():
             sock.bind(('127.0.0.1', 0))
         config['command_port'], config['telemetry_port'] = [sock.getsockname()[1] for sock in sockets[:2]]
         config['keyboard_status_port'] = sockets[2].getsockname()[1]
+        if args.wireless_return:
+            config['telemetry_port'] = config['keyboard_status_port']
         status_socket = sockets[2]
         status_socket.setblocking(False)
         for sock in sockets[:2]:
@@ -153,7 +170,7 @@ def main():
                                                    [state.motor_state[i].q for i in mapping.order], atol=1e-6)
             if not status_receiver.fresh(now) or not status_receiver.packet['ready']:
                 return
-            if args.no_keyboard:
+            if args.no_keyboard or args.wireless_return:
                 return
             if fault_active and args.fault == 'keyboard_timeout':
                 return
@@ -193,11 +210,11 @@ importlib.import_module(''' + repr(module) + ''').main()
                 '--policy-dir', str(policy_dir),
                 '--config', str(path), '--execute', '--seconds', str(args.seconds),
                 '--fault-log', str(Path(temporary) / 'fault.json'),
-            ] + (['--quietness', str(args.quietness)] if args.quietpaw else []),
+            ] + (['--input-source', 'wireless'] if args.wireless_return else [])
+              + (['--quietness', str(args.quietness)] if args.quietpaw else []),
                 stdin=slave, stdout=slave, stderr=slave, env=os.environ.copy())
             os.close(slave)
             armed = False
-            ready_at = None
             deadline = time.monotonic() + args.seconds + 20
             while child.poll() is None and time.monotonic() < deadline:
                 rclpy.spin_once(node, timeout_sec=.001)
@@ -215,6 +232,8 @@ importlib.import_module(''' + repr(module) + ''').main()
                 if ready_at is None and ready_label in log:
                     ready_at = time.monotonic()
                 if args.fault != 'none' and ready_at is not None and not fault_active and time.monotonic() - ready_at > 1:
+                    if args.wireless_return and 'SELECT accepted' not in log:
+                        continue
                     fault_active = True
                     if args.fault == 'sigint':
                         child.send_signal(signal.SIGINT)
@@ -236,7 +255,7 @@ importlib.import_module(''' + repr(module) + ''').main()
             if args.fault != 'none':
                 assert fault_active, 'Backend stopped before the requested fault was injected'
             expected_fault = {
-                'estop': ('Remote L2+B emergency stop',),
+                'estop': ('Remote L2+B emergency stop', 'SELECT return interrupted'),
                 'stale_state': ('LowState missing/stale',),
                 'joint_tracking': ('Real joints deviate from commanded targets: joint=',),
                 'motor_deadline': ('Motor loop missed its deadline: lateness=',),
@@ -244,14 +263,19 @@ importlib.import_module(''' + repr(module) + ''').main()
             if expected_fault:
                 assert any(reason in log for reason in expected_fault), f'Wrong stop reason for {args.fault}'
             assert calls.count(1003) == 1, calls
+            if args.wireless_return and args.fault == 'none':
+                assert calls.count(1002) == 1 and calls[-2:] == [1002, 1001], calls
+                assert 'NORMAL RESTORED.' in log
+            else:
+                assert 1002 not in calls and 'NORMAL RESTORED.' not in log
             assert ready_label in log and 'DAMPING' in log
             if args.quietpaw:
-                assert 'QUIETPAW: 48 inputs' in log
-                assert f'cost_limit={mapping.cost_limit:g}' in log
-            assert len(motor_times) > (args.seconds * 400 if args.fault == 'none' else 1500), len(motor_times)
+                assert f'{mapping.family.upper()}: 48 inputs, {mapping.description}' in log
+            assert len(motor_times) > (args.seconds * 400 if args.fault == 'none' and not args.wireless_return
+                                       else 1500), len(motor_times)
             assert not crc_errors
             assert all(m.kp == 0 and m.kd == 2 for m in last_cmd[0].motor_cmd[:12])
-            if args.no_keyboard:
+            if args.no_keyboard or args.wireless_return:
                 assert measured_commands and all(max(abs(v) for v in c) == 0 for _, c in measured_commands)
             else:
                 assert any(c[0] > .1 for _, c in measured_commands), 'Direct keyboard command never reached policy'

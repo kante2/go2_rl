@@ -22,8 +22,13 @@ class ClosedLoopBackend(Backend):
         super().__init__(robot, session, input_name)
         if self.input_source == 'wireless':
             self.wireless = WirelessCommandGate(self.config)
+            self.select_ready_since = None
+            self.stationary_since = None
             self.ready_instruction = ('center the sticks, then use them to move. '
-                                      'Y/X raise/lower the forward/backward limit by 0.05 m/s.')
+                                      'Y/X raise/lower the forward/backward limit by 0.05 m/s. '
+                                      'Center both sticks and hold SELECT alone for 2 s to return to Sport Mode.')
+            if self.wireless.record_enabled:
+                self.ready_instruction += ' START begins or saves a recording.'
         else:
             self.direct = DirectCommandGate(self.config)
         self.command_ramp = VelocityRamp(self.config['command_acceleration'], self.config['command_deceleration'],
@@ -44,6 +49,14 @@ class ClosedLoopBackend(Backend):
         # No odometry or cloud dependency. checked_state() supplies the fault guards.
         return self.robot.state is not None and time.monotonic() - self.robot.state_time < self.config['state_timeout']
 
+    def recording_fields(self):
+        gate = self.wireless
+        return dict(take_id=gate.take_id, recording=gate.recording, transition=gate.record_stamp,
+                    reason=gate.record_reason, start_limit=gate.record_limit,
+                    vx_limit=float(gate.limits[0]), model=self.config['record_model'],
+                    checkpoint_sha256=self.mapping.meta['checkpoint_sha256'], execute=self.execute,
+                    condition=getattr(self.mapping, 'description', None), measured=self.record_measured)
+
     def ready_to_arm(self):
         if not super().ready_to_arm():
             return False
@@ -53,18 +66,38 @@ class ClosedLoopBackend(Backend):
 
     def command_sample(self, state=None):
         if self.input_source == 'wireless':
+            if self.wireless.record_enabled:
+                self.record_measured = self.robot.sport_velocity
+            if self.normal_requested_at is not None:
+                self.robot.select_gesture.check_since(self.normal_requested_at)
+                return self.command_ramp.step(self.requested_command)
             session = (self.session_id, self.robot.wireless_losses)
             ready = self.phase == self.ready_label if self.execute else self.phase in ('DRY READY', 'REMOTE CHECK')
             enabled = self.navigation_ready() and ready
             if self.wireless.session != session:
+                self.select_ready_since = None
                 self.command_ramp.reset()
                 # Don't unlock using a pre-loss frame superseded by the DDS callback.
                 enabled = enabled and state is self.robot.state
             requested = self.wireless.sample(state.wireless_remote, session, enabled, report=self.report_status)
             self.requested_command = self.wireless.requested
             if requested is None:
+                self.select_ready_since = None
                 self.command_ramp.reset()
                 return np.zeros(3)
+            if self.select_ready_since is None:
+                self.select_ready_since = time.monotonic()
+            confirmed = self.robot.select_gesture.confirmed_at(self.select_ready_since)
+            if confirmed is not None:
+                self.select_ready_since = time.monotonic()  # Require another release before a new gesture.
+                self.wireless.stop_recording('SELECT')
+                if self.execute:
+                    self.requested_command = np.zeros(3)
+                    self.wireless.reason = 'SELECT: waiting for standstill'
+                    self.normal_requested_at = confirmed
+                    self.report_status('SELECT accepted: keep sticks centered; waiting for standstill.')
+                    return self.command_ramp.step(self.requested_command)
+                self.report_status('SELECT detected (input check only; no mode change).')
             return self.command_ramp.step(requested)
         now = time.monotonic()
         if self.direct.session != self.session_id:
@@ -86,6 +119,25 @@ class ClosedLoopBackend(Backend):
             self.command_ramp.reset()
             return np.zeros(3)
         return self.command_ramp.step(self.requested_command)
+
+    def ready_for_normal(self, state, dq, now):
+        self.robot.select_gesture.check_since(self.normal_requested_at)
+        if now - self.normal_requested_at > 5.:
+            raise RuntimeError('SELECT return: standstill not confirmed within 5 s')
+        if (np.any(self.command) or np.max(np.abs(dq)) > .5
+                or not np.linalg.norm(state.imu_state.gyroscope) <= .3):
+            self.stationary_since = None
+        elif self.stationary_since is None:
+            self.stationary_since = now
+        return self.stationary_since is not None and now - self.stationary_since >= .3
+
+    def check_normal_request(self):
+        self.robot.checked_state()
+        self.robot.select_gesture.check_since(self.normal_requested_at)
+        if self.fault:
+            raise RuntimeError(self.fault)
+        if self.robot.last_other_command >= self.normal_requested_at:
+            raise RuntimeError('Competing LowCmd during SELECT return')
 
     def check_remote(self, seconds):
         """Observe stick commands without running the standing policy on a resting robot."""
@@ -205,6 +257,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--input-source', choices=('keyboard', 'wireless'), default='keyboard')
     parser.add_argument('--check-remote', action='store_true', help='Inspect wireless input without running the policy')
+    parser.add_argument('--record-port', type=int, help=argparse.SUPPRESS)
     parser.add_argument('--checkpoint', type=Path, required=True)
     parser.add_argument('--policy-dir', type=Path, required=True)
     parser.add_argument('--config', type=Path, required=True)

@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 from go2_autonomous_driving.core import Velocity
+from go2_autonomous_driving.real.real_control import SelectGesture, wireless_sticks
 from go2_autonomous_driving.real.direct_control import (DirectCommandGate, KeyboardVelocityIntent, WirelessCommandGate,
                                                    MeasuredStateReceiver, decode_velocity_keys,
                                                    velocity_packet)
@@ -28,8 +29,42 @@ def baseline_metadata():
     return json.loads((project / 'artifacts/go2_real/baseline' / digest / 'policy.json').read_text())
 
 
-def radio_packet(lx=0., rx=0., ly=0., buttons=0):
-    return struct.pack('<2sH5f16x', b'\x55\x51', buttons, lx, rx, 0., 0., ly)
+def radio_packet(lx=0., rx=0., ly=0., buttons=0, ry=0.):
+    return struct.pack('<2sH5f16x', b'\x55\x51', buttons, lx, rx, ry, 0., ly)
+
+
+@pytest.mark.parametrize('interruption', [bytes(40), radio_packet(buttons=8, ry=.2),
+                                          radio_packet(buttons=8, ly=1), radio_packet(buttons=12),
+                                          radio_packet(buttons=0x220), None])
+def test_select_requires_fresh_continuous_neutral_hold(interruption):
+    gesture = SelectGesture(.05, .1)
+    def observe(t, pkt):
+        gesture.observe(pkt, wireless_sticks(pkt) if pkt != bytes(40) else None, t)
+    held = radio_packet(buttons=8)
+    for t in np.arange(0, 3., .02):
+        observe(t, held)
+    assert gesture.confirmed_at(0.) is None  # Already held at READY.
+    observe(3., radio_packet())
+    for t in np.arange(3.02, 4.4, .02):
+        observe(t, held)
+    assert gesture.confirmed_at(0.) is None
+    if interruption is not None:
+        observe(4.4, interruption)
+    for t in np.arange(4.6 if interruption is None else 4.42, 7., .02):
+        observe(t, held)
+    assert gesture.confirmed_at(0.) is None
+    observe(7., radio_packet())
+    for t in np.arange(7.02, 9.01, .02):
+        observe(t, held)
+    assert gesture.confirmed_at(0.) is None
+    observe(9.04, held)
+    assert gesture.confirmed_at(0.) == 9.04
+    observe(9.06, radio_packet())
+    gesture.check_since(9.04)
+    observe(9.08, radio_packet(ry=.2))
+    observe(9.10, radio_packet())
+    with pytest.raises(RuntimeError, match='interrupted'):
+        gesture.check_since(9.04)
 
 
 def test_wireless_deadzone_limits_and_reconnection(config):
@@ -38,10 +73,10 @@ def test_wireless_deadzone_limits_and_reconnection(config):
     full = radio_packet(-1., 1., 1.)
     assert gate.sample(full, 1, True) is None
     np.testing.assert_array_equal(gate.sample(radio_packet(.125, -.125), 1, True), 0.)
-    expected = [.2, config['max_lateral_speed'], -config['max_yaw_rate']]
+    expected = [.5, config['max_lateral_speed'], -config['max_yaw_rate']]
     for _ in range(3):
         np.testing.assert_allclose(gate.sample(full, 1, True), expected)
-    np.testing.assert_allclose(gate.sample(radio_packet(ly=-.5625), 1, True), [-.1, 0., 0.])
+    np.testing.assert_allclose(gate.sample(radio_packet(ly=-.5625), 1, True), [-.25, 0., 0.])
     assert gate.sample(bytes(40), 1, True) is None
     assert gate.remote_status == 'NO_SIGNAL'
     np.testing.assert_array_equal(gate.requested, 0.)
@@ -53,7 +88,7 @@ def test_wireless_deadzone_limits_and_reconnection(config):
 
 
 def test_wireless_xy_speed_steps_boundaries_and_logs(config):
-    config['max_forward_speed'] = .28
+    config['max_forward_speed'] = .58
     gate = WirelessCommandGate(config)
     x, y = 1 << 10, 1 << 11  # SDK 16-bit button field
     messages = []
@@ -62,18 +97,19 @@ def test_wireless_xy_speed_steps_boundaries_and_logs(config):
 
     sample()
     np.testing.assert_array_equal(sample(y), [0, 0, 0])
-    np.testing.assert_allclose(sample(y, ly=1., lx=-1., rx=1.), [.25, .15, -.35])
-    np.testing.assert_allclose(sample(y, ly=-1.), [-.25, 0., 0.])
-    assert len(messages) == 1 and '[Y]' in messages[0] and '0.20 → 0.25' in messages[0]
+    np.testing.assert_allclose(sample(y, ly=1., lx=-1., rx=1.), [.55, .15, -.35])
+    np.testing.assert_allclose(sample(y, ly=-1.), [-.55, 0., 0.])
+    assert len(messages) == 1 and '[Y]' in messages[0] and '0.50 → 0.55' in messages[0]
     sample()
-    np.testing.assert_allclose(sample(y, ly=1.), [.28, 0., 0.])
+    np.testing.assert_allclose(sample(y, ly=1.), [.58, 0., 0.])
     sample()
     sample(y)
     assert '최대 도달' in messages[-1]
-    for expected in [.23, .18, .13, .08, .03, 0., 0.]:
+    decreases = [.53, .48, .43, .38, .33, .28, .23, .18, .13, .08, .03, 0., 0.]
+    for expected in decreases:
         sample()
         np.testing.assert_allclose(sample(x, ly=-1., lx=-1.), [-expected, .15, 0.])
-    assert len(messages) == 10 and '[X]' in messages[-1] and '최소 도달' in messages[-1]
+    assert len(messages) == 3 + len(decreases) and '[X]' in messages[-1] and '최소 도달' in messages[-1]
 
 
 def test_wireless_speed_buttons_require_new_press_after_loss_or_startup(config):
@@ -102,6 +138,95 @@ def test_wireless_speed_buttons_require_new_press_after_loss_or_startup(config):
     assert len(messages) == 2
 
 
+def test_start_toggles_recording_only_on_fresh_ready_press(config):
+    config.update(record_port=12345, max_forward_speed=1.)
+    gate = WirelessCommandGate(config)
+    start, y = 1 << 2, 1 << 11
+    messages = []
+
+    def sample(buttons, session=1, enabled=True):
+        gate.sample(radio_packet(buttons=buttons), session, enabled, report=messages.append)
+
+    sample(start, enabled=False)
+    sample(start)
+    assert not gate.recording
+    assert len(messages) == 1 and '기록 대기' in messages[0]
+    sample(0)
+    sample(start)
+    sample(start)
+    assert gate.recording and gate.take_id == 1 and gate.record_limit == .5
+    assert messages[-1] == '[START] 구간 1 기록 시작 요청' and len(messages) == 2
+    sample(0)
+    sample(start)
+    assert not gate.recording
+    assert messages[-1] == '[START] 구간 1 저장 요청'
+    sample(y)
+    sample(start)
+    assert gate.recording and gate.take_id == 2 and gate.record_limit == .55
+    gate.sample(bytes(40), 1, True)
+    assert not gate.recording and gate.record_reason == 'invalid radio packet'
+    sample(start, session=2)
+    sample(start, session=2)
+    assert not gate.recording
+    sample(0, session=2)
+    sample(start, session=2)
+    sample(0, session=3)
+    assert not gate.recording and gate.record_reason == 'radio session changed'
+    unconfigured = WirelessCommandGate({**config, 'record_port': None})
+    unconfigured.sample(radio_packet(), 1, True)
+    unconfigured.sample(radio_packet(buttons=start), 1, True, report=messages.append)
+    assert unconfigured.take_id == 0
+    assert '기록 꺼짐' in messages[-1] and '--record' in messages[-1]
+
+
+def test_record_packet_carries_policy_step_and_measured_velocity(config):
+    pytest.importorskip('unitree_go')
+    from unitree_go.msg import SportModeState
+    from go2_autonomous_driving.real.real_robot import Robot
+    from go2_autonomous_driving.real.real_closed_loop import ClosedLoopBackend
+
+    config.update(input_source='wireless', record_port=12345, command_mirror_ports=[], record_model='model_34997.pt')
+    state = SimpleNamespace(wireless_remote=radio_packet(), tick=713, foot_force=[30, 12, 11, 40],
+                            imu_state=SimpleNamespace(gyroscope=[.1, -.2, .3]))
+    robot = SimpleNamespace(config=config, sport_velocity=None, wireless_losses=0, state=state,
+                            select_gesture=SelectGesture(.05, .1),
+                            state_time=time.monotonic(), mapping=SimpleNamespace(meta={'step_dt': .02,
+                                                                                       'checkpoint_sha256': 'abc'}))
+    sport = SportModeState()
+    sport.stamp.sec = 2
+    sport.velocity[0] = .3
+    sport.yaw_speed = -.1
+    Robot.on_sport_velocity(robot, sport)
+    received = robot.sport_velocity
+    Robot.on_sport_velocity(robot, sport)
+    assert robot.sport_velocity is received
+    backend = ClosedLoopBackend(robot, None, None)
+    try:
+        backend.phase = 'DRY READY'
+        backend.command_sample(state)
+        state.wireless_remote = radio_packet(ly=1., buttons=1 << 2)
+        cmd = backend.command_sample(state)
+        sent = []
+        backend.sender.close()
+        backend.sender = SimpleNamespace(sendto=lambda data, flags, addr: sent.append((json.loads(data), addr)),
+                                         close=lambda: None)
+        # A newer DDS frame can arrive during ONNX inference.
+        robot.state = SimpleNamespace(tick=715)
+        q, dq = np.arange(12, dtype=float), -np.arange(12, dtype=float)
+        backend.publish_command(time.monotonic(), cmd, lowstate=(state, q, dq))
+        packet, addr = sent[0]
+        assert addr == ('127.0.0.1', 12345)
+        assert packet['recording'] and packet['take_id'] == 1 and packet['start_limit'] == .5
+        np.testing.assert_allclose(packet['requested'], [.5, 0, 0])
+        np.testing.assert_allclose(packet['velocity'], [.01, 0, 0])
+        np.testing.assert_allclose(packet['measured'][2], [.3, 0., -.1])
+        assert packet['measured'][1] == 2_000_000_000
+        assert packet['lowstate'] == dict(tick=713, q=q.tolist(), dq=dq.tolist(), ff=[30, 12, 11, 40],
+                                          gyro=[.1, -.2, .3])
+    finally:
+        backend.close()
+
+
 def test_measured_neutral_and_off_frames(config):
     gate = WirelessCommandGate(config)
     neutral = bytes.fromhex('55510000000000007a749f3a00000000000000008365c3ba0000000000000000000000000000042c')
@@ -126,6 +251,7 @@ def test_wireless_backend_uses_checked_frame_and_resets_ramp(config, execute):
     from unitree_go.msg import LowState
     config.update(input_source='wireless')
     robot = SimpleNamespace(config=config, mapping=SimpleNamespace(meta={'step_dt': .02}),
+                            select_gesture=SelectGesture(.05, .1),
                             last_tick=None, state_count=0, bad_crc=0, wireless_losses=0,
                             wireless_valid=False, radio_topic_time=-float('inf'))
 
@@ -185,6 +311,61 @@ def test_remote_check_rejects_incompatible_modes(config, tmp_path, source, execu
     path.write_text(json.dumps(config))
     with pytest.raises(ValueError, match='--check-remote'):
         run(SimpleNamespace(config=path, input_source=source, execute=execute, check_remote=True))
+
+
+@pytest.mark.parametrize('phase', ['REMOTE CHECK', 'DRY READY', 'REAL POLICY READY'])
+def test_select_in_each_mode_stops_take_and_requires_measured_standstill(config, phase, monkeypatch):
+    pytest.importorskip('unitree_go')
+    from go2_autonomous_driving.real.real_closed_loop import ClosedLoopBackend
+    config.update(input_source='wireless', record_port=12345)
+    gesture = SelectGesture(.05, .1)
+    imu = SimpleNamespace(gyroscope=[0., 0., 0.])
+    state = SimpleNamespace(imu_state=imu)
+    robot = SimpleNamespace(config=config, sport_velocity=None, wireless_losses=0, state=state,
+                            select_gesture=gesture, mapping=SimpleNamespace(meta={'step_dt': .02}))
+    backend = ClosedLoopBackend(robot, None, None)
+    messages = []
+    backend.report_status = messages.append
+    backend.phase, backend.execute = phase, phase == 'REAL POLICY READY'
+    now = 0.
+    monkeypatch.setattr(time, 'monotonic', lambda: now)
+    def sample(t, buttons):
+        nonlocal now
+        now = robot.state_time = t
+        packet = state.wireless_remote = radio_packet(buttons=buttons)
+        gesture.observe(packet, wireless_sticks(packet), t)
+        backend.command = backend.command_sample(state)
+    try:
+        sample(0., 0)
+        sample(.02, 4)
+        assert backend.wireless.recording
+        assert messages == ['[START] 구간 1 기록 시작 요청']
+        messages.clear()
+        sample(.04, 0)
+        for i in range(3, 116):
+            sample(i / 50., 8)
+        assert not backend.wireless.recording and backend.wireless.record_reason == 'SELECT'
+        assert len(messages) == 1
+        if not backend.execute:
+            assert backend.normal_requested_at is None and 'no mode change' in messages[0]
+            return
+        requested = backend.normal_requested_at
+        assert requested is not None and 'accepted' in messages[0]
+        dq = np.zeros(12)
+        backend.command[0] = .001
+        assert not backend.ready_for_normal(state, dq, requested + .01)
+        backend.command[:] = 0
+        assert not backend.ready_for_normal(state, dq, requested + .02)
+        assert not backend.ready_for_normal(state, dq + .6, requested + .3)
+        imu.gyroscope[2] = .4
+        assert not backend.ready_for_normal(state, dq, requested + .7)
+        imu.gyroscope[2] = 0.
+        assert not backend.ready_for_normal(state, dq, requested + .8)
+        assert backend.ready_for_normal(state, dq, requested + 1.11)
+        with pytest.raises(RuntimeError, match='standstill'):
+            backend.ready_for_normal(state, dq, requested + 5.1)
+    finally:
+        backend.close()
 
 
 def frame(stamp=100., session='backend', **changes):

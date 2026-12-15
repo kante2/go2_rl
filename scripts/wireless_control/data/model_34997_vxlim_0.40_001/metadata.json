@@ -1,0 +1,60 @@
+{
+  "status": "saved",
+  "model": "model_34997.pt",
+  "checkpoint_sha256": "3fb9c6f82b20c3e048506deeb89b0e1f33b90194f4b809a3e46dd62c0d5e2583",
+  "condition": null,
+  "execute": true,
+  "start_monotonic": 5981.672176961,
+  "start_vx_limit": 0.4,
+  "clock": "PC monotonic seconds",
+  "axes": [
+    "vx [m/s]",
+    "vy [m/s]",
+    "wz [rad/s]"
+  ],
+  "measured_source": "/sportmodestate",
+  "measured_fields": [
+    "velocity[0]",
+    "velocity[1]",
+    "yaw_speed"
+  ],
+  "measured_max_age_s": 0.1,
+  "mic_host": "unitree@192.168.123.18",
+  "mic_device": "plughw:CARD=UMIK1,DEV=0",
+  "sample_rate_hz": 48000,
+  "leg_odom": {
+    "source": "/lowstate",
+    "frame": "body",
+    "units": "m/s",
+    "legs": [
+      "fr",
+      "fl",
+      "rr",
+      "rl"
+    ],
+    "joints_per_leg": [
+      "hip",
+      "thigh",
+      "calf"
+    ],
+    "tick_unit": "ms",
+    "min_raw_foot_force": 25,
+    "min_consecutive_loaded_frames": 2,
+    "min_stance_feet": 2,
+    "max_frame_gap_ms": 50,
+    "max_pair_difference_mps": 0.3
+  },
+  "end_monotonic": 6000.331370456,
+  "stop_reason": "START",
+  "command_count": 933,
+  "missing_policy_steps": 0,
+  "measured_valid_count": 0,
+  "leg_odom_valid_count": 820,
+  "leg_odom_missing_count": 113,
+  "measured_missing_count": 933,
+  "audio_samples": 895571,
+  "audio_start_monotonic": 5981.672185759191,
+  "audio_seconds_per_sample": 2.0834974209042387e-05,
+  "audio_clock": "sample clock fitted to PC chunk receipts; includes SSH transport latency",
+  "audio_error": ""
+}

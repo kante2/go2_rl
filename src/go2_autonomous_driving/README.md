@@ -138,15 +138,50 @@ DDS 송신에 한 번 25ms 지연을 넣어 10ms 보호 정지·상세 기록·d
 
 ## 무선 조종기의 전후진 속도 조절
 
-`scripts/go2/rl_walk_wireless_remote.sh`에서 **Y**를 한 번 누르면 전진·후진 속도 상한이 0.05 m/s 올라가고 **X**를 누르면 같은 만큼 내려갑니다. 현재 상한은 0부터 실행 시 지정한 `--speed`까지 조절할 수 있습니다. 시작값은 0.20 m/s와 `--speed` 중 작은 값입니다. `--speed`를 생략하면 `config/real_closed_loop.json`의 `max_forward_speed`가 최대값입니다.
+`scripts/wireless_control/rl_walk_wireless_remote.sh`의 기본 속도 상한은 전후진 1.0 m/s, 횡이동 0.3 m/s, 회전 0.5 rad/s입니다. 실행할 때 `--speed`, `--lateral-speed`, `--yaw-rate`를 개별 지정할 수 있습니다. 전후진 상한은 0.50 m/s와 `--speed` 중 작은 값에서 시작하며, **Y**를 한 번 누르면 0.05 m/s 올라가고 **X**를 누르면 같은 만큼 내려갑니다. 조절 범위는 0부터 `--speed`까지입니다.
 
 `REAL POLICY READY` 이후 스틱 중립을 확인하면 버튼을 사용할 수 있습니다. X/Y를 길게 눌러도 한 번만 반영하며 두 버튼을 함께 누르면 조절을 건너뜁니다. 스틱이 중립이면 속도 명령은 0이고, 이동 중 조절하면 기존 가감속 제한을 거쳐 전후진에 반영됩니다. 횡이동과 회전은 각각 `--lateral-speed`와 `--yaw-rate`로 설정합니다.
 
-버튼을 누르면 터미널에 `[Y] 전후진 상한 0.20 → 0.25 m/s / 최대 0.40 m/s`처럼 표시됩니다. 주기 로그의 `vx_limit`에서도 현재 상한과 최대 상한을 볼 수 있습니다. 같은 표시를 모터 출력 없이 확인하려면 저장소 루트에서 다음 명령을 실행합니다.
+버튼을 누르면 터미널에 `[Y] 전후진 상한 0.50 → 0.55 m/s / 최대 1.00 m/s`처럼 표시됩니다. 주기 로그의 `vx_limit`에서도 현재 상한과 최대 상한을 볼 수 있습니다. 같은 표시를 모터 출력 없이 확인하려면 저장소 루트에서 다음 명령을 실행합니다.
 
 ```bash
-GO2_NETWORK_INTERFACE=enx00e04c6805b0 bash scripts/go2/rl_walk_wireless_remote.sh --model 34997 --speed 0.40 --check-remote --seconds 30
+GO2_NETWORK_INTERFACE=enx00e04c6805b0 bash scripts/wireless_control/rl_walk_wireless_remote.sh --model 34997 --check-remote --seconds 30
 ```
+
+`scripts/wireless_control`에서 기본 속도 상한으로 실기 제어를 시작하려면 다음 명령을 실행하고 터미널의 `ARM` 안내를 따릅니다. 이 래퍼는 `O2_NETWORK_INTERFACE`도 인식하며, 두 변수가 모두 설정된 경우 `GO2_NETWORK_INTERFACE`가 우선합니다.
+
+```bash
+GO2_NETWORK_INTERFACE=enx00e04c6805b0 ./rl_walk_wireless_remote.sh --model 34997 --execute
+```
+
+### SELECT로 Sport Mode 복귀
+
+Baseline, QuietPaw, QPace 모두 같은 조작을 사용합니다. `REAL POLICY READY` 후 양쪽 스틱을 중앙에 놓고 버튼을 모두 뗐다가 **SELECT만 2초** 누르세요. `SELECT accepted`가 뜨면 버튼을 떼고 스틱은 중앙에 둡니다. 기록 중이면 그 시점까지의 구간을 저장합니다.
+
+제어기는 정책 속도 명령이 0이고, 12개 관절 속도가 각각 0.5 rad/s 이하이며, 몸체 각속도 크기가 0.3 rad/s 이하인 상태를 0.3초 연속 확인합니다. 이 값은 정지 판정용 지표이며 바닥에서의 미끄러짐까지 측정하지는 않습니다. 몸체를 지지하세요. 약 0.5초 감쇠하고 RL 모터 송신을 종료한 뒤 기본 모드를 요청합니다. `NORMAL RESTORED`가 뜨면 펌웨어가 `normal`을 확인한 것입니다. 필요하면 순정 조종기에서 일어서기를 별도로 실행하세요.
+
+요청 후 5초 내에 정지가 확인되지 않거나, 모드 변경 요청 전에 스틱 조작·신호 단절·비상 정지가 감지되면 복귀를 중단합니다. 복귀 확인에 실패하면 RL은 종료된 상태로 남습니다. 몸체를 지지한 채 `bash scripts/recover_go2_normal.sh`로 현재 모드를 조회하세요. 모터 출력 없이 버튼만 확인하려면 `--check-remote`로 실행하고 같은 조작에서 `SELECT detected`를 확인합니다.
+
+### START 버튼으로 보행 실험 기록
+
+저장소 루트에서 다음 명령으로 정책 추론과 기록을 확인합니다. 실기 보행을 기록할 때는 같은 명령에 `--execute`를 추가하고 `ARM`을 입력합니다.
+
+```bash
+GO2_NETWORK_INTERFACE=enx00e04c6805b0 bash scripts/wireless_control/rl_walk_wireless_remote.sh --model 34997 --record
+```
+
+`REC 준비 완료`와 `DRY READY` 또는 `REAL POLICY READY`가 뜨고 스틱이 중립을 거치면 **START**를 한 번 눌러 기록을 시작합니다. 다시 눌러 저장하고, **X/Y**로 전후진 상한을 바꾼 뒤 다음 구간을 기록할 수 있습니다. 무선 신호가 끊기거나 제어기를 종료하면 진행 중인 구간을 부분 기록으로 마무리합니다.
+
+`[START] 구간 1 기록 시작 요청`은 제어기가 버튼을 받았다는 뜻입니다. 녹음기가 파일을 열면 `REC 시작`과 저장 경로를 출력합니다. `[START] 기록 꺼짐`이 뜨면 실행 명령에 `--record`를 추가하세요. `[START] 기록 대기`가 뜨면 READY 후 스틱을 중앙에 두고 START를 뗐다가 다시 누르세요.
+
+각 구간은 `scripts/wireless_control/data/model_34997_vxlim_0.50_001/` 형태로 저장합니다. 이름의 속도는 시작 시 전후진 상한(m/s)이며 같은 모델·상한의 회차는 재실행 후에도 이어집니다.
+
+- `audio.wav`에는 UMIK-1 원본(48 kHz, 모노 PCM16)이 들어 있습니다. 기존 녹음기와 같은 PC의 SSH 연결(`unitree@192.168.123.18`)과 ALSA 장치(`plughw:CARD=UMIK1,DEV=0`)를 사용합니다. PC에 마이크를 꽂았다면 명령 앞에 `GO2_MIC_HOST=''`를 지정합니다. 장치 이름은 `GO2_MIC_DEVICE`로 지정할 수 있습니다.
+- `velocity.npz`의 `policy_t`는 정책 스텝의 PC monotonic 초입니다. 각 행에 `vx_limit`, 조종기 요청 `requested_cmd`, 정책 입력 `policy_cmd`와 같은 추론에 사용한 LowState 원본을 저장합니다. `ls_tick`은 로봇 시각(ms), `ls_q`와 `ls_dq`는 FR·FL·RR·RL 순서의 hip·thigh·calf 12관절(rad, rad/s), `ls_ff`는 네 발 접촉 센서의 원시값, `ls_gyro`는 몸체 각속도(rad/s)입니다.
+- **속도 추종 분석**에는 `leg_odom_valid`가 참인 행에서 `policy_cmd[:, 0] - leg_odom_vx`를 사용합니다. `leg_odom_vx`와 `leg_odom_vy`는 저장 시 계산한 몸체 기준 전후·좌우 속도 추정치(m/s)입니다. 같은 정책 스텝의 몸체 z축 각속도는 `ls_gyro[:, 2]`입니다. 종료 로그에서 `다리 속도 추정 N/M`으로 유효 비율을 확인합니다.
+- 발 운동학에는 Go2 URDF를 사용합니다. 정책 프레임 2개에서 연속으로 발 센서값이 25 이상인 발을 지지발로 봅니다. 정책 시퀀스가 빠지거나 로봇 tick이 반복되거나 시각 차가 50 ms를 넘으면 접촉 판정을 다시 시작합니다. 지지발이 2개 미만이거나 발별 몸체 속도의 최대 차이가 0.30 m/s를 넘으면 추정치를 NaN으로 둡니다. `leg_odom_stance`와 `leg_odom_pair_difference_mps`에 판정 근거가 남습니다. 여러 발이 함께 미끄러질 때는 오차가 남을 수 있어 실험 바닥에서 거리·시간으로 평균 속도를 대조합니다.
+- 기존 `measured_velocity`와 `measured_valid`는 수신된 `/sportmodestate` 전용 필드입니다. 다리 속도 추정은 `/lowstate`만 사용합니다. 관절 원본이 없는 이전 기록에는 다리 추정값이 없습니다.
+- `metadata.json`에는 체크포인트 해시, 모델 조건, 실기/dry-run 구분, 시작·종료 시각, 오디오 시각 보정값, 누락 수와 종료 사유를 저장합니다. WAV 샘플 번호를 PC 시간에 맞출 때 `audio_start_monotonic + 샘플번호 × audio_seconds_per_sample`을 사용합니다. 이 시각은 SSH 전송 지연을 포함하는 추정치입니다.
 
 ## 실로봇 환경 준비와 기본 모드 복구
 
@@ -166,7 +201,7 @@ bash /home/kante/go2_rl/scripts/recover_go2_normal.sh --restore
 GO2_NETWORK_INTERFACE=enx00e04c6805b0 bash scripts/recover_go2_normal.sh --release
 ```
 
-`NORMAL RELEASED.`가 표시되면 `scripts/go2/rl_walk_wireless_remote.sh --model 34997 --check-remote --seconds 60`으로 조종기 입력을 기록할 수 있습니다. 검사가 끝나면 같은 인터페이스에서 `--restore`로 복구합니다. 제어권 변경 시 학습 제어기의 모터 송신이 활성화되어 있으면 변경을 거부합니다.
+`NORMAL RELEASED.`가 표시되면 `scripts/wireless_control/rl_walk_wireless_remote.sh --model 34997 --check-remote --seconds 60`으로 조종기 입력을 기록할 수 있습니다. 검사가 끝나면 같은 인터페이스에서 `--restore`로 복구합니다. 제어권 변경 시 학습 제어기의 모터 송신이 활성화되어 있으면 변경을 거부합니다.
 
 가상 로봇 통신 검증은 다음 명령을 사용합니다. DDS domain 94와 loopback `lo`를 강제하여 실제 로봇에 연결하지 않습니다. `--fault estop`, `--fault stale_state`, `--fault keyboard_timeout`, `--fault joint_tracking`, `--fault sigint`로 각 중단 조건을 검사할 수 있습니다.
 

@@ -85,8 +85,8 @@ def remote_estop(remote):
     return bool(int(remote[2]) & 0x20 and int(remote[3]) & 0x02)  # L2 + B
 
 
-def wireless_motion_axes(remote):
-    """Decode SDK2 REMOTE_DATA_RX (unitree_joystick.hpp), in vx/vy/wz order."""
+def wireless_sticks(remote):
+    """Decode SDK2 REMOTE_DATA_RX into the three motion axes followed by right-stick Y."""
     packet = bytes(remote)
     if len(packet) != 40:
         raise ValueError('Expected 40 wireless_remote bytes')
@@ -100,7 +100,43 @@ def wireless_motion_axes(remote):
     lx, rx, ry, trigger, ly = struct.unpack_from('<5f', packet, 4)
     if not all(-1 <= axis <= 1 for axis in (lx, rx, ry, trigger, ly)):
         raise ValueError('Wireless axis is non-finite or outside [-1, 1]')
-    return np.array([ly, -lx, -rx])
+    return ly, -lx, -rx, ry
+
+
+def wireless_motion_axes(remote):
+    return np.array(wireless_sticks(remote)[:3])
+
+
+class SelectGesture:
+    """DDS updates every accepted LowState. The policy reads one immutable snapshot."""
+    def __init__(self, deadzone, state_timeout):
+        self.deadzone = deadzone
+        self.state_timeout = state_timeout
+        self.frames = (-math.inf, -math.inf, None, -math.inf)  # seen, released, held since, unsafe
+
+    def observe(self, packet, sticks, now):
+        seen, released, held, unsafe = self.frames
+        if now - seen > self.state_timeout:
+            released, held, unsafe = -math.inf, None, now
+        # SELECT is bit 3 of the low button byte. Check both sticks, including unused RY.
+        if (sticks is None or packet[2] not in (0, 0x08) or packet[3] != 0
+                or max(map(abs, sticks)) > self.deadzone):
+            released, held, unsafe = -math.inf, None, now
+        elif packet[2] == 0:
+            released, held = now, None
+        elif held is None:
+            held = now
+        self.frames = (now, released, held, unsafe)
+
+    def confirmed_at(self, ready_since):
+        seen, released, held, _ = self.frames
+        if released >= ready_since and held is not None and seen - held >= 2.0:
+            return seen
+        return None
+
+    def check_since(self, requested_at):
+        if self.frames[3] >= requested_at:
+            raise RuntimeError('SELECT return interrupted by remote input or LowState loss')
 
 
 class PolicyMapping:

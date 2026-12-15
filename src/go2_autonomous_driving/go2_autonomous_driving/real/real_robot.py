@@ -26,9 +26,9 @@ from unitree_api.msg import Request, Response
 from unitree_go.msg import LowCmd, LowState, WirelessController
 
 from ..core import CommandWatchdog
-from .real_control import (PolicyMapping, gravity_body, next_period, pack_low_command,
+from .real_control import (PolicyMapping, SelectGesture, gravity_body, next_period, pack_low_command,
                            pack_low_state, remote_estop, require_independent_navigation, wire_crc,
-                           wireless_motion_axes)
+                           wireless_sticks)
 from .runtime_monitor import AsyncStatusPrinter, GCPauseMonitor, MotorLoopTiming, PublishTiming
 
 
@@ -54,9 +54,14 @@ class Robot(Node):
         self.responses = {}
         self.create_subscription(LowState, '/lowstate', self.on_state, qos_profile_sensor_data)
         self.radio_topic_time = -math.inf
+        if config.get('record_port'):
+            from unitree_go.msg import SportModeState
+            self.sport_velocity = None
+            self.create_subscription(SportModeState, '/sportmodestate', self.on_sport_velocity, qos_profile_sensor_data)
         self.wireless_losses = 0
         self.wireless_valid = False
         if config.get('input_source') == 'wireless':
+            self.select_gesture = SelectGesture(config['wireless_deadzone'], config['state_timeout'])
             radio_qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
             self.create_subscription(WirelessController, '/wirelesscontroller', self.on_radio, radio_qos)
         self.create_subscription(LowCmd, '/lowcmd', self.on_command, qos_profile_sensor_data)
@@ -75,21 +80,36 @@ class Robot(Node):
         if self.last_tick is not None and not 0 < ((msg.tick - self.last_tick) & 0xFFFFFFFF) < 0x80000000:
             return
         self.last_tick = msg.tick
+        now = time.monotonic()
         if self.config.get('input_source') == 'wireless':
             # A loss and recovery can both occur between two 50 Hz policy samples.
             try:
-                wireless_motion_axes(msg.wireless_remote)
+                sticks = wireless_sticks(msg.wireless_remote)
                 self.wireless_valid = True
             except (ValueError, TypeError, OverflowError):
+                sticks = None
                 if self.wireless_valid:
                     self.wireless_losses += 1
                 self.wireless_valid = False
-        self.state, self.state_time = msg, time.monotonic()
+            self.select_gesture.observe(msg.wireless_remote, sticks, now)
+        self.state, self.state_time = msg, now
         self.state_count += 1
 
     def on_radio(self, msg):
         # Diagnostic only. This topic can be silent with a paired, centered remote.
         self.radio_topic_time = time.monotonic()
+
+    def on_sport_velocity(self, msg):
+        if msg.error_code:
+            self.sport_velocity = None
+            return
+        stamp = msg.stamp.sec * 1_000_000_000 + msg.stamp.nanosec
+        if stamp and self.sport_velocity and stamp == self.sport_velocity[1]:
+            return
+        values = [float(msg.velocity[0]), float(msg.velocity[1]), float(msg.yaw_speed)]
+        yaw = float(msg.imu_state.rpy[2])
+        self.sport_velocity = ((time.monotonic(), stamp, values, yaw if math.isfinite(yaw) else None)
+                               if all(map(math.isfinite, values)) else None)
 
     def on_command(self, msg):
         # This host's rclpy does not expose the publisher GID in callbacks.
@@ -112,11 +132,11 @@ class Robot(Node):
         if key in self.responses:
             self.responses[key] = msg
 
-    def motion_api(self, api_id):
+    def motion_api(self, api_id, parameter=None):
         request = Request()
         request.header.identity.id = time.time_ns()
         request.header.identity.api_id = api_id
-        request.parameter = '{}'
+        request.parameter = json.dumps(parameter or {})
         key = request.header.identity.id
         self.responses[key] = None
         try:
@@ -132,7 +152,7 @@ class Robot(Node):
                         raise RuntimeError('Invalid CheckMode response; control ownership is unknown')
                     return data
                 time.sleep(.01)
-            raise RuntimeError(f'MotionSwitcher {api_id} timed out')
+            raise TimeoutError(f'MotionSwitcher {api_id} timed out')
         finally:
             self.responses.pop(key, None)
 
@@ -169,6 +189,36 @@ class Robot(Node):
         # outdated motor targets while waiting for a reliable observer's ACK.
         qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
         self.motor_publisher = self.create_publisher(LowCmd, '/lowcmd', qos)
+
+    def restore_normal(self, check_request):
+        if self.motor_publisher is not None:
+            raise RuntimeError('SELECT return requires the RL motor publisher to be closed')
+        mode = self.motion_api(1001)['name']
+        check_request()
+        if mode == 'normal':
+            return
+        if mode:
+            raise RuntimeError(f'Another controller is active: {mode!r}')
+        if any(p.node_name.startswith('go2_learned_robot_') and p.node_name != self.get_name()
+               for p in self.get_publishers_info_by_topic('/lowcmd')):
+            raise RuntimeError('Another RL motor publisher is active')
+        check_request()
+        try:
+            self.motion_api(1002, {'name': 'normal'})
+        except TimeoutError:
+            print('SELECT: no SelectMode reply; checking the mode.', flush=True)
+        deadline = time.monotonic() + 8.
+        while time.monotonic() < deadline:
+            try:
+                mode = self.motion_api(1001)['name']
+            except TimeoutError:
+                continue
+            if mode == 'normal':
+                return
+            if mode:
+                break
+            time.sleep(.2)
+        raise RuntimeError(f'Normal mode unconfirmed (last mode {mode!r}); check the mode before retrying')
 
     def publish_motors(self, targets, damping=False):
         timing = PublishTiming()
@@ -258,6 +308,7 @@ class Backend:
         self.command = np.zeros(3)
         self.policy_steps = 0
         self.live_policy = False
+        self.normal_requested_at = None
         self.execute = False
         self.output_started = False
         self.phase = 'PREFLIGHT'
@@ -402,21 +453,33 @@ class Backend:
                 return
             self.stop.wait(.01)
 
-    def publish_command(self, stamp, command):
+    def publish_command(self, stamp, command, *, lowstate=None):
         """Send this policy step's velocity command to the recorder / MuJoCo mirror (config
         command_mirror_ports). Same fields as the sim command packet, so the simulation's
         CommandWatchdog accepts it. Best effort: never raises into the control loop."""
-        ports = self.config.get('command_mirror_ports')
-        if not ports:
+        ports = self.config.get('command_mirror_ports') or ()
+        record_port = self.config.get('record_port')
+        if not ports and not record_port:
             return
         try:
-            payload = json.dumps(dict(
+            packet = dict(
                 version=1, kind='go2_policy_command', sequence=self.policy_steps, monotonic=stamp,
                 session=self.session_id, velocity=[float(v) for v in command],
                 requested=[float(v) for v in getattr(self, 'requested_command', command)],
-                live=bool(self.live_policy)), separators=(',', ':'), allow_nan=False).encode()
+                live=bool(self.live_policy))
+            payload = json.dumps(packet, separators=(',', ':'), allow_nan=False).encode()
             for port in ports:
                 self.sender.sendto(payload, ('127.0.0.1', port))
+            if record_port:
+                packet.update(self.recording_fields())
+                if packet['recording'] and lowstate is not None:
+                    # The same checked LowState and SDK-order joints used by this inference.
+                    state, q, dq = lowstate
+                    packet['lowstate'] = dict(tick=int(state.tick), q=q.tolist(), dq=dq.tolist(),
+                                              gyro=list(map(float, state.imu_state.gyroscope)),
+                                              ff=list(map(int, state.foot_force)))
+                record = json.dumps(packet, separators=(',', ':'), allow_nan=False).encode()
+                self.sender.sendto(record, socket.MSG_DONTWAIT, ('127.0.0.1', record_port))
         except (OSError, ValueError, TypeError):
             pass
 
@@ -448,7 +511,7 @@ class Backend:
                                        f'{(time.monotonic() - observation_time) * 1000:.1f} ms')
                 self.target = (observation_time, targets, previous_live)
                 self.policy_steps += 1
-                self.publish_command(started, command)
+                self.publish_command(started, command, lowstate=(state, q, dq))
                 deadline, skipped = next_period(deadline, self.mapping.meta['step_dt'], time.monotonic())
                 self.skipped_slots += skipped
                 if skipped:
@@ -481,6 +544,26 @@ def stop_executor(executor, spin, stop):
     executor.shutdown(timeout_sec=2)
 
 
+def damp_motors(robot, reporter, check_request=None):
+    reporter.submit('DAMPING for 0.5 s, then disconnecting. Support the robot.')
+    error = None
+    zero = np.zeros(12)
+    for _ in range(100):
+        if time.monotonic() - robot.last_other_command < .1:
+            if check_request is not None:
+                raise RuntimeError('Competing LowCmd during SELECT return')
+            break
+        if check_request is not None and error is None:
+            try:
+                check_request()
+            except RuntimeError as fault:
+                error = fault  # Complete emergency damping, then cancel the requested mode change.
+        robot.publish_motors(zero, damping=True)
+        time.sleep(.005)
+    if error is not None:
+        raise error
+
+
 def run(args, *, backend_type=Backend, requires_navigation=True, run_policy=True,
         send_telemetry=None, mapping_factory=PolicyMapping):
     config = json.loads(args.config.read_text())
@@ -488,6 +571,10 @@ def run(args, *, backend_type=Backend, requires_navigation=True, run_policy=True
     check_remote = getattr(args, 'check_remote', False)
     if check_remote and (args.execute or config['input_source'] != 'wireless'):
         raise ValueError('--check-remote requires wireless input and excludes --execute')
+    if getattr(args, 'record_port', None) is not None:
+        if check_remote or config['input_source'] != 'wireless' or not 0 < args.record_port <= 65535:
+            raise ValueError('--record requires wireless policy inference (dry-run or --execute)')
+        config.update(record_port=args.record_port, record_model=args.checkpoint.name)
     if getattr(args, 'fault_log', None) is not None:
         config['fault_log'] = str(args.fault_log)
     # Optional velocity caps (--speed/--lateral-speed/--yaw-rate), same meaning as the simulation.
@@ -533,6 +620,7 @@ def run(args, *, backend_type=Backend, requires_navigation=True, run_policy=True
     telemetry = None
     motors_started = False
     released_mode = False
+    return_to_normal = False
     reporter = None
     gc_monitor = GCPauseMonitor()
     try:
@@ -615,7 +703,7 @@ def run(args, *, backend_type=Backend, requires_navigation=True, run_policy=True
         while not backend.stop.is_set() and (args.seconds is None or time.monotonic() - start < args.seconds):
             now = time.monotonic()
             timing = MotorLoopTiming(now, deadline)
-            _, actual_q, _ = robot.checked_state()
+            state, actual_q, actual_dq = robot.checked_state()
             timing.mark('state_check')
             if args.execute:
                 if now - robot.last_other_command < .1:
@@ -669,9 +757,28 @@ def run(args, *, backend_type=Backend, requires_navigation=True, run_policy=True
                         f'prepare={detail["prepare_ms"]:.2f}ms crc={detail["crc_pack_ms"]:.2f}ms '
                         f'dds={detail["dds_ms"]:.2f}ms status_enqueue={frame["status_enqueue_ms"]:.2f}ms')
                 deadline = time.monotonic()
+            if (args.execute and backend.normal_requested_at is not None
+                    and backend.ready_for_normal(state, actual_dq, now)):
+                return_to_normal = True
+                break
             time.sleep(max(0, deadline - time.monotonic()))
         if backend.fault:
             raise RuntimeError(backend.fault)
+        if return_to_normal:
+            backend.stop.set()
+            motors_started = False  # This path owns the final damping; never send again in finally.
+            damp_motors(robot, reporter, backend.check_normal_request)
+            if not robot.destroy_publisher(robot.motor_publisher):
+                raise RuntimeError('Failed to close RL motor publisher')
+            robot.motor_publisher = None
+            inference.join(timeout=2)
+            if inference.is_alive():
+                raise RuntimeError('Policy worker did not stop during SELECT return')
+            backend.check_normal_request()
+            robot.restore_normal(backend.check_normal_request)
+            released_mode = False
+            return_to_normal = False
+            print('NORMAL RESTORED. Sport Mode confirmed; RL control ended.', flush=True)
     except Exception as error:
         if backend is not None:
             backend.fault = str(error)
@@ -680,20 +787,16 @@ def run(args, *, backend_type=Backend, requires_navigation=True, run_policy=True
         if backend is not None:
             backend.stop.set()
         if motors_started:
-            # Latch on exit/fault. Never return to walking or re-enable normal mode automatically.
-            reporter.submit('DAMPING for 0.5 s, then disconnecting. Support the robot.')
-            for _ in range(100):
-                robot.publish_motors(np.zeros(12), damping=True)
-                time.sleep(.005)
+            damp_motors(robot, reporter)
         if inference is not None:
             inference.join(timeout=2)
         if telemetry is not None:
             telemetry.join(timeout=2)
         if reporter is not None:
             reporter.close()
-        if released_mode:
-            print('The built-in controller was released. Restore normal mode with the Unitree app/remote\n'
-                  'after supporting the robot; this process does not restore it automatically.', flush=True)
+        if released_mode or return_to_normal:
+            print('RL stopped. Support the robot and check the current mode with scripts/recover_go2_normal.sh.',
+                  flush=True)
         if backend is not None:
             backend.close()
         stop_executor(executor, spin, spin_stop)
