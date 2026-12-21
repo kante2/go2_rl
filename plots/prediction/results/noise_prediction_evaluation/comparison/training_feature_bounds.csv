@@ -1,0 +1,7 @@
+range,feature,low,high
+full_range,front_touchdown_speed_mps,0.096706375,1.2329402
+full_range,rear_touchdown_speed_mps,0.040781062,1.3510531
+full_range,relative_timing_ms,-65.0,75.0
+central_98pct,front_touchdown_speed_mps,0.216110839,1.1438383519999993
+central_98pct,rear_touchdown_speed_mps,0.1459791716,1.2118513139999993
+central_98pct,relative_timing_ms,-35.0,49.19999999999959

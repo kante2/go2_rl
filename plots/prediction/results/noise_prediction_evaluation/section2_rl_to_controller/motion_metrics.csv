@@ -1,0 +1,11 @@
+motion,aggregation,n_recordings,n_pairs,mae_db,rmse_db,mse_db2,r2,pearson_r,bias_db,spearman_rho,median_abs_db,p95_abs_db,within_1db_pct,within_2db_pct,within_3db_pct,undefined_reason
+Forward,pooled_pairs,29,2107,2.5353123603624534,3.4044489215367477,11.590272459352724,-0.2802295196182518,0.5127516693768922,-2.2173278586306444,0.5951592427097858,1.8485746965947882,7.455017228813663,27.81205505457997,53.29852871381111,71.47603227337447,
+Forward,recording_macro,29,2107,2.8889851070297667,3.519122725250235,14.722812160416463,-0.8162019472229503,0.44008487884691383,-2.5388858914431114,0.46132461693228666,2.682611882575164,6.087721241993626,25.994973134713835,49.421684713481106,64.02653999664948,
+Backward,pooled_pairs,0,0,,,,,,,,,,,,,No test recording for this motion
+Backward,recording_macro,0,0,,,,,,,,,,,,,No test recording for this motion
+Lateral,pooled_pairs,0,0,,,,,,,,,,,,,No test recording for this motion
+Lateral,recording_macro,0,0,,,,,,,,,,,,,No test recording for this motion
+Rotation,pooled_pairs,0,0,,,,,,,,,,,,,No test recording for this motion
+Rotation,recording_macro,0,0,,,,,,,,,,,,,No test recording for this motion
+Mixed,pooled_pairs,0,0,,,,,,,,,,,,,No test recording for this motion
+Mixed,recording_macro,0,0,,,,,,,,,,,,,No test recording for this motion

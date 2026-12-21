@@ -28,8 +28,8 @@ def estimate_leg_odometry(rows):
     n_stance = stance.sum(axis=1)
     finite = (np.isfinite(rows['ls_q']).all(axis=1) & np.isfinite(rows['ls_dq']).all(axis=1)
               & np.isfinite(rows['ls_gyro']).all(axis=1))
-    xy = np.full((len(rows), 2), np.nan)
-    spread = np.full(len(rows), np.nan)
+    xy = np.full((len(t), 2), np.nan)
+    spread = np.full(len(t), np.nan)
     model = Go2Kinematics()
     # Bound temporary Jacobian/rotation arrays even for long recordings.
     eligible = np.flatnonzero((n_stance >= 2) & finite)

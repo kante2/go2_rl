@@ -1,0 +1,23 @@
+{
+  "rule": "Shared motion; prefer median speed within 0.10 m/s; minimize sum of group IQR-scaled distances to median recording MAE",
+  "recordings": [
+    "real_sim_straight/NORMAL_1.0_0.5_v4",
+    "1104_train/1.0_4"
+  ],
+  "details": [
+    {
+      "recording": "real_sim_straight/NORMAL_1.0_0.5_v4",
+      "motion": "Forward",
+      "median_speed_mps": 0.7179882598757397,
+      "mae_db": 0.9314247792737634,
+      "group_median_mae_db": 0.9227847203817707
+    },
+    {
+      "recording": "1104_train/1.0_4",
+      "motion": "Forward",
+      "median_speed_mps": 0.7707136382885542,
+      "mae_db": 2.049274498769738,
+      "group_median_mae_db": 2.356688551721848
+    }
+  ]
+}

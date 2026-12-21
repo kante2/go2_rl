@@ -20,3 +20,12 @@ __pycache__/
 /artifacts/go2_real/
 /artifacts/go2_real_quietpaw/
 .live_monitor_*/
+
+# Noise prediction evaluation: keep the dataset and training files linked in the reports.
+/plots/prediction/results/noise_prediction_evaluation/cache/
+/plots/prediction/results/noise_prediction_evaluation/dataset/*
+!/plots/prediction/results/noise_prediction_evaluation/dataset/dataset_split.csv
+!/plots/prediction/results/noise_prediction_evaluation/dataset/dataset_summary.csv
+/plots/prediction/results/noise_prediction_evaluation/training/*
+!/plots/prediction/results/noise_prediction_evaluation/training/seed_calibration.csv
+!/plots/prediction/results/noise_prediction_evaluation/training/training_curve.png

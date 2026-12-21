@@ -1,6 +1,7 @@
 """Plot real Go2 wireless walking trials. Rebuild with python3 -s scripts/plot_wireless_comparison.py."""
 import argparse
 import csv
+import hashlib
 import json
 import re
 import sys
@@ -19,16 +20,20 @@ from scipy.fft import rfft, irfft, rfftfreq, next_fast_len
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from db_collector.live_db.levels import AWeightFilter, FS, power_db
+from db_preprocessing.scripts.leg_odometry import estimate_leg_odometry
 
 
 SPEEDS = (0.2, 0.4, 0.6, 0.8, 1.0)
 MIC_FILE = ROOT / "src/db_collector/7208479.txt"
+SPORT_DATA = ROOT / "src/db_preprocessing/dataset/1104"
+SPORT_QUALITY = ROOT / "src/db_preprocessing/preprocessed/1104"
 WINDOW = 0.5  # Non-overlapping seconds within each settled segment, for descriptive IQRs.
 # Checkpoint, recorded experiment condition and figure color.
 MODELS = {
     "Baseline": ("model_34997.pt", None, "#238ed2"),
-    "QuietPaw": ("model_29999.pt", "quietness=0.5", "#489e32"),
+    "QuietPaw": ("model_quietpaw_15_low.pt", "quietness=0.5", "#489e32"),
     "QPace": ("model_qpace_7500.pt", "target_db=-52.2", "#df5277"),
+    "Go2 Sport Mode": (None, None, "#63449b"),
 }
 METRICS = {
     "estimated_laeq_dba": ("walking_noise_level", "Estimated sound level, $L_{Aeq}$ (dBA)"),
@@ -78,7 +83,9 @@ def select_takes(data_dir):
         if status not in ("saved", "partial") or not meta["execute"]:
             continue
         for model, (checkpoint, condition, _) in MODELS.items():
-            if meta["model"] != checkpoint or (condition and condition not in (meta["condition"] or "").split()):
+            if checkpoint is None or meta["model"] != checkpoint:
+                continue
+            if condition and condition not in (meta["condition"] or "").split():
                 continue
             speed = meta["start_vx_limit"]
             if speed not in SPEEDS:
@@ -88,7 +95,51 @@ def select_takes(data_dir):
             key = model, speed
             if key not in selected or rank > selected[key][0]:
                 selected[key] = rank, path.parent, meta
-    return selected
+    return {key: [(folder.name, folder, meta)] for key, (_, folder, meta) in selected.items()}
+
+
+def sport_metadata(path, delay):
+    with np.load(path, allow_pickle=False) as data:
+        settings = json.loads(data["meta"].item())
+        speed = settings["vx"]
+        if not settings["move"] or speed not in SPEEDS or settings["vy"] != 0 or settings["vyaw"] != 0:
+            raise ValueError(f"{path}: expected a forward Sport Move trial")
+        times = data["ev_t"]
+        labels, api = data["ev_label"], data["ev_api"]
+        starts = times[(labels == "move_start") & (api == 1008)]
+        stops = times[(labels == "move_stop") & (api == 1003)]
+        if len(starts) != 1 or len(stops) != 1 or not starts[0] < stops[0]:
+            raise ValueError(f"{path}: expected one Move followed by one StopMove")
+        step = data["audio_slope"].item()
+        # The 1104 preprocessor dates PCM[0] at t0 + step and looks up
+        # raw audio at robot_time + delay (apply_audio_delay).
+        audio_start = data["audio_t0"].item() + step - delay
+    return speed, dict(archive=path, status="saved", condition="Sport Move", stop_reason="StopMove",
+                       start_monotonic=starts.item(), end_monotonic=stops.item(),
+                       audio_start_monotonic=audio_start, audio_seconds_per_sample=step)
+
+
+def select_sport_takes():
+    by_speed = {}
+    raw_files = json.loads((SPORT_QUALITY / "split.json").read_text())["raw_files"]
+    digests = {(entry["split"], entry["trial"]): entry["sha256"] for entry in raw_files}
+    for split in ("train", "test"):
+        with (SPORT_QUALITY / split / "quality.csv").open(newline="") as stream:
+            report = list(csv.DictReader(stream))
+        names = [row["trial"] for row in report]
+        if sorted(names) != sorted(name for group, name in digests if group == split):
+            raise ValueError(f"{split}: 1104 quality report disagrees with the recording manifest")
+        for row in report:
+            if row["status"] != "pass" or row["included_in_all_trials"] != "True":
+                continue
+            trial = row["trial"]
+            path = SPORT_DATA / split / f"{trial}.npz"
+            if hashlib.sha256(path.read_bytes()).hexdigest() != digests[split, trial]:
+                raise ValueError(f"{path}: raw recording differs from the synchronization report")
+            speed, meta = sport_metadata(path, float(row["audio_delay_s"]))
+            by_speed.setdefault(("Go2 Sport Mode", speed), []).append(
+                (path.relative_to(SPORT_DATA).as_posix(), path.parent, meta))
+    return by_speed
 
 
 def steady_intervals(t, cmd, sequence, target, record_end):
@@ -116,7 +167,35 @@ def steady_intervals(t, cmd, sequence, target, record_end):
     return intervals
 
 
-def measure(folder, meta, target, calibration):
+def load_sport_take(meta, target):
+    path = meta["archive"]
+    with np.load(path, allow_pickle=False) as data:
+        state_t = data["ls_t"]
+        if not np.isfinite(state_t).all() or np.any(np.diff(state_t) <= 0):
+            raise ValueError(f"{path}: LowState timestamps must increase strictly")
+        # One actual LowState per 20 ms bin to match the recorded RL policy cadence.
+        # Retain bin numbers so the shared estimators see any missed bins as gaps.
+        start, stop = meta["start_monotonic"], meta["end_monotonic"]
+        active = np.flatnonzero((state_t >= start) & (state_t < stop))
+        bins = np.floor((state_t[active] - start) / .02).astype(int)
+        sequence, first = np.unique(bins, return_index=True)
+        indices = active[first]
+        t = state_t[indices]
+        rows = {key: data[key][indices] for key in ("ls_tick", "ls_ff", "ls_q", "ls_dq", "ls_gyro")}
+        odom = estimate_leg_odometry(dict(rows, policy_t=t, sequence=sequence))
+        cmd = np.zeros((len(t), 3))
+        cmd[:, 0] = target
+        intervals = steady_intervals(t, cmd, sequence, target, stop)
+        pcm = data["audio"]
+        if data["fs"].item() != FS or pcm.ndim != 1 or pcm.dtype != np.int16:
+            raise ValueError(f"{path}: expected mono 16-bit PCM at {FS} Hz")
+        clock_step = meta["audio_seconds_per_sample"]
+        if not np.isfinite([meta["audio_start_monotonic"], clock_step]).all() or clock_step <= 0:
+            raise ValueError(f"{path}: invalid fitted audio clock")
+    return t, np.abs(target - odom["leg_odom_vx"]), odom["leg_odom_valid"], intervals, pcm
+
+
+def load_wireless_take(folder, meta, target):
     with np.load(folder / "velocity.npz", allow_pickle=False) as data:
         t = data["policy_t"]
         cmd = data["policy_cmd"]
@@ -131,6 +210,14 @@ def measure(folder, meta, target, calibration):
         pcm = np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2")
     if len(pcm) != meta["audio_samples"]:
         raise ValueError(f"{folder}: WAV length disagrees with metadata")
+    return t, error, valid, intervals, pcm
+
+
+def measure(folder, meta, target, calibration):
+    if "archive" in meta:
+        t, error, valid, intervals, pcm = load_sport_take(meta, target)
+    else:
+        t, error, valid, intervals, pcm = load_wireless_take(folder, meta, target)
 
     # Filter continuously, before masking, to preserve filter history at the start of each interval.
     filtered = AWeightFilter().process(pcm)
@@ -176,22 +263,49 @@ def measure(folder, meta, target, calibration):
                 noise_a_dbfs=power_db(energy / samples) if samples else None,
                 estimated_laeq_dba=(power_db(calibrated_energy / samples) + calibration.spl_offset
                                     if samples else None))
-    for key, windows in (("estimated_laeq_dba", noise_windows), ("tracking_mae_mps", tracking_windows)):
-        result[key + "_windows"] = len(windows)
-        if len(windows) >= 2:
-            result[key + "_p25"], result[key + "_p75"] = np.percentile(windows, [25, 75])
-    return result
+    return result, {"estimated_laeq_dba": noise_windows, "tracking_mae_mps": tracking_windows}
+
+
+def measure_group(takes, speed, calibration):
+    results = []
+    windows = {key: [] for key in METRICS}
+    for _, folder, meta in takes:
+        result, blocks = measure(folder, meta, speed, calibration)
+        if "archive" in meta and any(result[key] is None for key in METRICS):
+            raise ValueError(f"{meta['archive']}: no usable paired noise and velocity measurement")
+        results.append(result)
+        for key in METRICS:
+            windows[key].extend(blocks[key])
+
+    combined = results[0].copy()
+    if len(results) > 1:
+        for key in ("steady_seconds", "steady_policy_samples", "valid_velocity_samples", "audio_samples"):
+            combined[key] = sum(result[key] for result in results)
+        combined["tracking_mae_mps"] = np.mean([result["tracking_mae_mps"] for result in results])
+        # Give each trial equal weight in linear power, independent of its usable duration.
+        for key in ("estimated_laeq_dba", "noise_a_dbfs"):
+            levels = np.array([result[key] for result in results])
+            combined[key] = power_db(np.mean(10 ** (levels / 10)))
+    for key, values in windows.items():
+        combined[key + "_windows"] = len(values)
+        if len(values) >= 2:
+            combined[key + "_p25"], combined[key + "_p75"] = np.percentile(values, [25, 75])
+    return combined
 
 
 def summarize(data_dir, calibration):
     selected = select_takes(data_dir)
+    selected.update(select_sport_takes())
     if not selected:
         raise ValueError(f"No matching wireless walking runs in {data_dir}")
     rows = []
     for model, (checkpoint, _, _) in MODELS.items():
+        source = SPORT_DATA if checkpoint is None else data_dir
+        source = source.relative_to(ROOT) if source.is_relative_to(ROOT) else source
         for speed in SPEEDS:
             row = dict(model=model, checkpoint=checkpoint, command_speed_mps=speed, status="missing",
-                       take=None, condition=None, stop_reason=None, steady_seconds=0.,
+                       take=None, take_count=0, condition=None, stop_reason=None, steady_seconds=0.,
+                       source=str(source),
                        steady_policy_samples=0, valid_velocity_samples=0, audio_samples=0,
                        tracking_mae_mps=None, noise_a_dbfs=None, estimated_laeq_dba=None,
                        mic_calibration_file=MIC_FILE.name, mic_serial=calibration.serial,
@@ -200,10 +314,11 @@ def summarize(data_dir, calibration):
             for key in METRICS:
                 row.update({key + "_windows": 0, key + "_p25": None, key + "_p75": None})
             if (model, speed) in selected:
-                _, folder, meta = selected[model, speed]
-                row.update(status=meta["status"], take=folder.name, condition=meta["condition"],
-                           stop_reason=meta["stop_reason"])
-                row.update(measure(folder, meta, speed, calibration))
+                takes = selected[model, speed]
+                meta = takes[0][2]
+                row.update(status=meta["status"], take=";".join(name for name, _, _ in takes),
+                           take_count=len(takes), condition=meta["condition"], stop_reason=meta["stop_reason"])
+                row.update(measure_group(takes, speed, calibration))
             rows.append(row)
     return rows
 
@@ -211,6 +326,8 @@ def summarize(data_dir, calibration):
 def draw_panel(ax, rows, metric):
     for model, (_, _, color) in MODELS.items():
         series = [row for row in rows if row["model"] == model]
+        if not series:
+            continue
         def saved_values(key):
             return np.array([r[key] if r["status"] == "saved" else None for r in series], dtype=float)
         ax.fill_between(SPEEDS, saved_values(metric + "_p25"), saved_values(metric + "_p75"),
@@ -238,11 +355,17 @@ def save_figure(rows, metrics, name, out_dir):
     for ax, metric in zip(axes[0], metrics):
         draw_panel(ax, rows, metric)
     handles, labels = axes[0, 0].get_legend_handles_labels()
-    legend = fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(.5, .98), ncol=3,
-                        handlelength=1.9, handletextpad=.65, columnspacing=1.8,
+    legend = fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(.5, .98), ncol=len(labels),
+                        handlelength=1.7, handletextpad=.55, columnspacing=1.4,
                         frameon=True, fancybox=False, borderpad=.45)
     legend.get_frame().set(edgecolor="#c3c3c3", linewidth=.7, facecolor="white")
-    notes = ["Shading shows the middle 50% of 0.5 s windows within each take."]
+    counts = [str(r["take_count"]) for r in rows if r["model"] == "Go2 Sport Mode"]
+    notes = []
+    if counts:
+        notes.append(f"Sport Mode (1104) averages {', '.join(counts)} runs in ascending speed order.")
+    notes.append("Shading shows the middle 50% of 0.5 s windows.")
+    if "tracking_mae_mps" in metrics:
+        notes.append("Forward speed is estimated from stance-leg kinematics.")
     if "estimated_laeq_dba" in metrics:
         notes.append(f"UMIK-1 #{rows[0]['mic_serial']} SPL estimate assumes 0 dB capture gain and 18 dB internal gain.")
     missing = [f"{r['model']} {r['command_speed_mps']:.1f} m/s" for r in rows if r["status"] == "missing"]
@@ -269,9 +392,10 @@ def main():
     plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 10, "pdf.fonttype": 42})
     for metric in METRICS:
         save_figure(rows, [metric], METRICS[metric][0], args.out_dir)
-    save_figure(rows, list(METRICS), "walking_noise_and_tracking", args.out_dir)
+    policy_rows = [row for row in rows if row["checkpoint"] is not None]
+    save_figure(policy_rows, list(METRICS), "walking_noise_and_tracking", args.out_dir)
     with (args.out_dir / "comparison_summary.csv").open("w", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=rows[0].keys())
+        writer = csv.DictWriter(stream, fieldnames=rows[0].keys(), lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
     print(f"Wrote individual and paired figures (PNG/PDF) and comparison_summary.csv to {args.out_dir}")

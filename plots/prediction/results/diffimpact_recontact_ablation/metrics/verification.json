@@ -1,0 +1,16 @@
+{
+  "reference_pairs": 2250,
+  "confirmed_recontacts": 3,
+  "reference_max_abs_error_db": 0.0,
+  "no_confirmed_predictions_identical": true,
+  "verified_metrics": [
+    "MAE",
+    "RMSE",
+    "bias",
+    "p95_abs",
+    "within_record_rho",
+    "impact_within_record_rho"
+  ],
+  "figure_triplets": 2,
+  "comparison_figure_triplets": 5
+}

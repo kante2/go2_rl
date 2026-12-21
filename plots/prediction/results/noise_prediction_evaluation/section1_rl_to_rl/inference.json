@@ -1,0 +1,44 @@
+{
+  "training_config_sha256": "b6dc95840d071c9e5e4efcdbf853d4814777ee44d960b8240aacb97726fece09",
+  "preprocessing_sha256": "dc796c2a82cbeca37ccf75f289c5438a405a2d0e8ec7dcb7f73aa73e1d990d26",
+  "feature_names": [
+    "foot_vx_pre",
+    "foot_vy_pre",
+    "foot_vz_pre",
+    "foot_x",
+    "foot_y",
+    "foot_z",
+    "cmd_vx",
+    "cmd_vy",
+    "cmd_wz",
+    "body_vz_pre",
+    "log_grf_impulse20",
+    "is_second"
+  ],
+  "normalizer_sha256": "c95961c12bf9ead3afe90a164ae235c54c64c74a9bed7a0b6043d8fb4cf8549b",
+  "target": "A-weighted mean squared pressure, 0–80 ms after first touchdown",
+  "seed_ensemble": "mean acoustic power",
+  "noise_seeds": [
+    1000,
+    1001,
+    1002,
+    1003,
+    1004,
+    1005,
+    1006,
+    1007
+  ],
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "checkpoint_sha256": [
+    "27ab41e0b27d62068d21695e4502b17c0a001b0712f4fdb4452e99df87d89024",
+    "4bca617fa41c899757659ee1b86e96e53ee35fcf7b114c5479b73d7c5c3868f6",
+    "dc97476601f1a31e9ad2223de55b61f016544a5cedd81470029dec6f09c81e6b"
+  ],
+  "realizations": 8,
+  "clip": false,
+  "spl_offset": 118.0
+}
