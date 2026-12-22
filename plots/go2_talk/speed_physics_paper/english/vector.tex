@@ -1,0 +1,37 @@
+% Requires graphicx. Paths are relative to the English figure directory.
+% Choose a figure environment and copy its matching PDF into your manuscript.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\linewidth]{vector/30_speed_vs_physics.pdf}
+  \caption{Sound level and QuietPaw inputs during the first 80 ms after contact. For 254 diagonal footfall pairs, we averaged (a) peak contact force and (b) squared downward speed across four feet and four 20 ms intervals. The speed input was zero for a foot without a new contact. Pearson correlations with measured sound were $-$0.337 for force, 0.947 for squared speed and 0.955 for the QPACE prediction. Points and bands indicate means and $\pm 1$ SE over five runs per speed. Twelve of the 15 runs contributed to acoustic model training.}
+  \label{fig:go2-30-speed-vs-physics}
+\end{figure*}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\linewidth]{vector/30b_touchdown_feet.pdf}
+  \caption{Landing mechanics and sound for the two feet making contact. For the same 254 diagonal footfall pairs, we computed (a) the peak force in the 20 ms interval containing touchdown and (b) downward speed just before touchdown. Both quantities increased with forward speed. Pearson correlations with measured sound were 0.927 for force, 0.953 for downward speed and 0.955 for the QPACE prediction. Points and bands indicate means and $\pm 1$ SE over five runs per speed. Twelve of the 15 runs contributed to acoustic model training.}
+  \label{fig:go2-30b-touchdown-feet}
+\end{figure*}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\linewidth]{vector/30c_steady_walking.pdf}
+  \caption{Sound level and QuietPaw inputs during steady walking. We averaged (a) peak contact force and (b) squared downward speed over all four feet and all 20 ms intervals. From 0.51 to 0.75 m/s, measured noise rose by 1.10 dB while mean peak force fell from 58.16 to 57.37 N. Pearson correlations with measured sound were 0.216 for force, 0.921 for squared speed and 0.924 for the QPACE prediction. Points and bands indicate means and $\pm 1$ SE over five runs per speed. Twelve of the 15 runs contributed to acoustic model training.}
+  \label{fig:go2-30c-steady-walking}
+\end{figure*}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\linewidth]{vector/31_quietpaw_terms.pdf}
+  \caption{Sound level and the two QuietPaw cost terms during (a) steady walking and (b) the first 80 ms after contact. The right axis shows the dimensionless force and velocity terms before weighting. Their respective Pearson correlations with measured sound were $-$0.0002 and 0.905 in (a) and 0.525 and 0.948 in (b). Points and bands indicate means and $\pm 1$ SE over five runs per speed. Twelve of the 15 runs contributed to acoustic model training.}
+  \label{fig:go2-31-quietpaw-terms}
+\end{figure*}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\linewidth]{vector/32_quietpaw_cost.pdf}
+  \caption{Sound level and QuietPaw cost versus forward speed. The right axis shows the equally weighted mean of the dimensionless force and velocity terms. Pearson correlations with measured sound for the QuietPaw cost and the QPACE prediction were 0.268 and 0.924 during (a) steady walking and 0.794 and 0.955 during (b) the first 80 ms after contact. Points and bands indicate means and $\pm 1$ SE over five runs per speed. Twelve of the 15 runs contributed to acoustic model training.}
+  \label{fig:go2-32-quietpaw-cost}
+\end{figure*}
