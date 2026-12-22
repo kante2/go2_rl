@@ -1,0 +1,36 @@
+{
+  "passed": true,
+  "events": 2901,
+  "raw_recordings_verified": 59,
+  "max_pcm_difference_db": 1.1368683772161603e-13,
+  "figures_each_format": 72,
+  "table_sha256": "dcb30734c9679dc1bf93f3e146fa320dc1e7b0ebfec8f8019a282fde2d5b50ea",
+  "features_checked": [
+    "foot_vz_pre",
+    "body_vz_pre"
+  ],
+  "python": "3.10.12 (main, Dec  2 2026, 15:13:05) [GCC 11.4.0]",
+  "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+  "packages": {
+    "numpy": "1.26.4",
+    "pandas": "2.3.3",
+    "scipy": "1.15.3",
+    "sklearn": "1.7.2",
+    "torch": "2.14.1+cpu",
+    "matplotlib": "3.10.9"
+  },
+  "code": {
+    "charts.py": "b8fe9d262c494b4209e24e2f82d813ff35b0143793b5d38737d7bb3c6b05dd9e",
+    "inference.py": "291486678a0d4464b1feb0e0a4fdc32525256bd6941c7e3a297719707f0cebed",
+    "run_evaluation.py": "c3731d52f841272450b8376bc1621b13857d543e6a7bff808ee98ded2ce1cdc9",
+    "diagnostics.py": "fd4b19f02338ca75c5fe3dabc8537626c7b0d956d6155589e33ea02ade362467",
+    "estimates.py": "269b923ff2925d7f2be45dd8c37acd12046c94a2efb017de52ea657ff1531409",
+    "checks.py": "86c124d6eb2e3e1e12b3436f45afbf09e3b1451ac2d7f6cfec4e4463472051e8",
+    "report_ko.py": "be88db6cdbc9e85a4c2508b14c47b703c2d652bf13283009f137c70ee03b7b9e",
+    "matching.py": "4616fc0772bbec2a6c5aecae55018ca5d560ad485ee7f327c094f335cefc2032",
+    "inputs.py": "8e9d3fdb0bd84c123344be450ff486cc1acece869f8e29db23f3d604e314962d"
+  },
+  "protocol_sha256": "4ebded1ff1ea651d47fed99f287d5d40b203ab71d24dc8bdfb5d56ace0655ce6",
+  "prior_csv": "cc78eacb75d4a9c59b66d3c53bac6b8f6c02b9c0530b07e968ca9a69c484e507",
+  "bootstrap": 5000
+}

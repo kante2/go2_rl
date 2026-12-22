@@ -1,0 +1,18 @@
+{
+ "version":6,
+ "design":"Observational analysis of the 29 Controller and 6 held-out RL recordings only. No fitting, tuning or change of deployment.",
+ "primary":"V4 scale=1 within-recording matching. Focus 0.6 and 0.8 m/s. FR+RL minus mirrored FL+RR in 25-50 ms. Compare absolute mechanical work and maximum absolute torque change over 5 ms per joint. Sound and M0 residual are outcomes, not matching inputs.",
+ "secondary":"All original accepted events, other commands, held-out RL, V5 native bridge20 and V5 front anchors. M0 residual = measured minus predicted, on original pairs only.",
+ "role_order":["landing_front","landing_rear","other_front","other_rear"],
+ "D1":["FR","RL","FL","RR"],
+ "D2":["FL","RR","FR","RL"],
+ "D2_signs":[-1,1,1],
+ "joints":["hip","thigh","calf"],
+ "window_ms":[[-50,0],[0,25],[25,50],[50,80],[80,100],[0,80]],
+ "bin_ms":5,
+ "input":"LS estimated torque and measured angular velocity, 1 ms linear interpolation. Window energy by midpoint sum. Peak torque change uses 5 ms differences with both endpoints within window. 5 ms PCM profile uses -50 to +100 ms filter context. Use original -20 to +80 ms A-weighted levels for tests.",
+ "quality":"Retain complete windows in their respective analysis. Flag maximum state gap above 10 ms. Separate sensitivity, no outcome exclusion.",
+ "inference":"Recording-balanced paired differences and 5000 recording resamples. Two-sided simultaneous sign-flip maximum statistic over 24 joint differences. Exploratory within-recording, within-diagonal rank correlations with linear removal of four ranked matching controls. No attribution of causality.",
+ "seed":1026,
+ "bootstrap":5000
+}

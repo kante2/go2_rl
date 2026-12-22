@@ -1,0 +1,52 @@
+ D plots/prediction/results/diffimpact_recontact_ablation/comparison/figures/A_input_distribution_shift.pdf
+ D plots/prediction/results/diffimpact_recontact_ablation/comparison/figures/A_input_distribution_shift.png
+ D plots/prediction/results/diffimpact_recontact_ablation/comparison/figures/A_input_distribution_shift.svg
+ D plots/prediction/results/diffimpact_recontact_ablation/comparison/figures/B_cross_policy_prediction.pdf
+ D plots/prediction/results/diffimpact_recontact_ablation/comparison/figures/B_cross_policy_prediction.png
+ D plots/prediction/results/diffimpact_recontact_ablation/comparison/figures/B_cross_policy_prediction.svg
+ D plots/prediction/results/diffimpact_recontact_ablation/comparison/figures/C_representative_timeseries.pdf
+ D plots/prediction/results/diffimpact_recontact_ablation/comparison/figures/C_representative_timeseries.png
+ D plots/prediction/results/diffimpact_recontact_ablation/comparison/figures/C_representative_timeseries.svg
+ D plots/prediction/results/diffimpact_recontact_ablation/comparison/figures/D_quantitative_performance.pdf
+ D plots/prediction/results/diffimpact_recontact_ablation/comparison/figures/D_quantitative_performance.png
+ D plots/prediction/results/diffimpact_recontact_ablation/comparison/figures/D_quantitative_performance.svg
+ D plots/prediction/results/diffimpact_recontact_ablation/comparison/figures/E_motion_generalization.pdf
+ D plots/prediction/results/diffimpact_recontact_ablation/comparison/figures/E_motion_generalization.png
+ D plots/prediction/results/diffimpact_recontact_ablation/comparison/figures/E_motion_generalization.svg
+ D plots/prediction/results/diffimpact_recontact_ablation/data/event_predictions_ab.csv
+ D plots/prediction/results/diffimpact_recontact_ablation/data/excluded_multicontact_groups.csv
+ D plots/prediction/results/diffimpact_recontact_ablation/data/recontact_events.csv
+ D plots/prediction/results/diffimpact_recontact_ablation/data/restored_events.csv
+ D plots/prediction/results/diffimpact_recontact_ablation/evaluation_report_ko.md
+ D plots/prediction/results/diffimpact_recontact_ablation/experiment_config.json
+ D plots/prediction/results/diffimpact_recontact_ablation/figures/01_recontact_timeline.pdf
+ D plots/prediction/results/diffimpact_recontact_ablation/figures/01_recontact_timeline.png
+ D plots/prediction/results/diffimpact_recontact_ablation/figures/01_recontact_timeline.svg
+ D plots/prediction/results/diffimpact_recontact_ablation/figures/02_paired_errors.pdf
+ D plots/prediction/results/diffimpact_recontact_ablation/figures/02_paired_errors.png
+ D plots/prediction/results/diffimpact_recontact_ablation/figures/02_paired_errors.svg
+ D plots/prediction/results/diffimpact_recontact_ablation/metrics/baseline_reproduction.csv
+ D plots/prediction/results/diffimpact_recontact_ablation/metrics/detector_calibration.csv
+ D plots/prediction/results/diffimpact_recontact_ablation/metrics/paired_metrics.csv
+ D plots/prediction/results/diffimpact_recontact_ablation/metrics/recording_metrics.csv
+ D plots/prediction/results/diffimpact_recontact_ablation/metrics/sensor_summary.csv
+ D plots/prediction/results/diffimpact_recontact_ablation/metrics/verification.json
+?? plots/prediction/frozen_diffimpact_evaluation/
+?? plots/prediction/frozen_diffimpact_evaluation_ver2/
+?? plots/prediction/frozen_diffimpact_evaluation_ver3/
+?? plots/prediction/frozen_diffimpact_evaluation_ver4/
+?? plots/prediction/frozen_diffimpact_evaluation_ver5/
+?? plots/prediction/frozen_diffimpact_evaluation_ver6/
+?? plots/prediction/frozen_diffimpact_evaluation_ver7/
+?? plots/prediction/frozen_diffimpact_evaluation_ver8/
+?? plots/prediction/m10_full_comparison/
+?? plots/prediction/presentation_comparison/
+?? src/diffimpact/frozen_evaluation/
+?? src/diffimpact/frozen_evaluation_v2/
+?? src/diffimpact/frozen_evaluation_v3/
+?? src/diffimpact/frozen_evaluation_v4/
+?? src/diffimpact/frozen_evaluation_v5/
+?? src/diffimpact/frozen_evaluation_v6/
+?? src/diffimpact/frozen_evaluation_v7/
+?? src/diffimpact/frozen_evaluation_v8/
+?? src/diffimpact/presentation_comparison/

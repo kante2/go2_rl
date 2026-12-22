@@ -1,0 +1,13 @@
+experiment,png,source,rows,width,height,dpi
+1,experiment_01_pairwise_ranking/figures/AB_ranking.png,experiment_01_pairwise_ranking/figures/AB_ranking.csv,18,3810,1395,300
+1,experiment_01_pairwise_ranking/figures/AB_ranking_ppt.png,experiment_01_pairwise_ranking/figures/AB_ranking.csv,18,3810,1395,300
+1,experiment_01_pairwise_ranking/figures/A_condition.png,experiment_01_pairwise_ranking/figures/A_condition.csv,10,1905,1395,300
+1,experiment_01_pairwise_ranking/figures/A_condition_ppt.png,experiment_01_pairwise_ranking/figures/A_condition.csv,10,1905,1395,300
+1,experiment_01_pairwise_ranking/figures/B_difference.png,experiment_01_pairwise_ranking/figures/B_difference.csv,8,1905,1395,300
+1,experiment_01_pairwise_ranking/figures/B_difference_ppt.png,experiment_01_pairwise_ranking/figures/B_difference.csv,8,1905,1395,300
+1,experiment_01_pairwise_ranking/figures/C_MuJoCo.png,experiment_01_pairwise_ranking/figures/C_MuJoCo.csv,15,1905,1395,300
+1,experiment_01_pairwise_ranking/figures/C_MuJoCo_ppt.png,experiment_01_pairwise_ranking/figures/C_MuJoCo.csv,15,1905,1395,300
+1,experiment_01_pairwise_ranking/figures/C_Real.png,experiment_01_pairwise_ranking/figures/C_Real.csv,15,1905,1395,300
+1,experiment_01_pairwise_ranking/figures/C_Real_ppt.png,experiment_01_pairwise_ranking/figures/C_Real.csv,15,1905,1395,300
+1,experiment_01_pairwise_ranking/figures/C_matrix.png,experiment_01_pairwise_ranking/figures/C_matrix.csv,30,3810,1395,300
+1,experiment_01_pairwise_ranking/figures/C_matrix_ppt.png,experiment_01_pairwise_ranking/figures/C_matrix.csv,30,3810,1395,300

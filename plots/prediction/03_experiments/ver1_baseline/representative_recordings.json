@@ -1,0 +1,18 @@
+{
+  "RL": {
+    "recording_id": "real_sim_straight/NORMAL_0.5_0.5_v3",
+    "median_mae": 0.8709290120287325
+  },
+  "Forward": {
+    "recording_id": "real_sim_straight/NORMAL_1.0_0.5_v6",
+    "median_mae": 0.8771405551909233
+  },
+  "Controller": {
+    "recording_id": "1104_test/0.2_5",
+    "median_mae": 2.5223784956090274
+  },
+  "Train": {
+    "recording_id": "real_sim_straight/NORMAL_0.7_0.5_v1",
+    "median_mae": 0.9811214516361706
+  }
+}

@@ -1,0 +1,3 @@
+policy,recording_id,median_base_mae,base_mae
+Controller,1104_test/0.2_5,2.5223784956090243,2.5223784956090243
+RL,real_sim_straight/NORMAL_1.0_0.5_v6,0.8709290120287316,0.8771405551909213

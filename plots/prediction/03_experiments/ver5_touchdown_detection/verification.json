@@ -1,0 +1,19 @@
+{
+  "status": "passed",
+  "recordings": 35,
+  "baseline_pairs": 2262,
+  "detector_runs": 630,
+  "original_max_level_diff_db": 6.394884621840902e-14,
+  "conditions": 18,
+  "short_pulses": 1070,
+  "figures": 4,
+  "python": "3.10.12",
+  "scripts": {
+    "analysis5.py": "2d6ca596b3f5a54ba68e7bfb93a3460473e636065c6c342a5b6cf5c4c9263fc4",
+    "charts5.py": "c8d7da0627979eea6edeafbf66e016ea12e3133c3607e29f4efd9153b2ea20ec",
+    "extract5.py": "18219d9fffe34a73a386815f2b91dc47599a02e33f51a0a7157db31da1322fcb",
+    "profiles5.py": "3e79b6ce39ebafff968c95e4b51965bd11592e08764af8c9a7a0cc6e5b6fc742",
+    "reload5.py": "dc76d8cdd7890ac282b52f5259a8a59fcd2a0ca7e458415be8011290e9543557",
+    "run.py": "8c59da69fa5847fac7c2b63af81232d9a13dcbeeb0efef9f81f8cbf67496f0f2"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "study":"Exploratory follow-up, no training, parameter changes or target-policy inspection",
+  "reference":"frozen_diffimpact_evaluation",
+  "residual_db":"measured_dba - predicted_dba",
+  "audio_ms":[[0,10],[10,25],[25,50],[50,80],[0,25],[25,80]],
+  "envelope_ms":5,
+  "bands_hz":[0,125,250,500,1000,2000,4000,8000,16000,24000],
+  "focus_controller_commands":[0.6,0.8],
+  "detector_match_ms":10,
+  "state_window_ms":[-10,80],
+  "quality_gap_ms":10,
+  "matching":"same recording and opposite diagonal, no reuse, nearest within 0.4 s (diagnostic)",
+  "inference":"unchanged table, same inputs and fixed background as v1",
+  "feature_analysis":"rank within recording by diagonal, remove front speed, rear speed, signed delay and planar speed ranks by linear projection, cluster-resample pooled partial correlations",
+  "bootstrap":5000,
+  "seed":1026
+}

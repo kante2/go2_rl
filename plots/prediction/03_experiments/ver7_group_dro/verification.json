@@ -1,0 +1,11 @@
+{
+  "status": "passed",
+  "recordings": 59,
+  "events": 2901,
+  "checkpoints": 54,
+  "seed_predictions": 56508,
+  "max_float64_replay_error_db": 1.2272270566882071e-05,
+  "summary_rows": 92,
+  "figure_sets": 14,
+  "bootstrap_draws": 5000
+}

@@ -1,0 +1,51 @@
+{
+  "primary": "M12",
+  "models": {
+    "MLP": [
+      "direct",
+      "erm",
+      0
+    ],
+    "M7": [
+      "add",
+      "erm",
+      0
+    ],
+    "M9": [
+      "add",
+      "dro",
+      0
+    ],
+    "M11": [
+      "add",
+      "dro",
+      0.5
+    ],
+    "M12": [
+      "kinetic",
+      "dro",
+      0
+    ],
+    "M13": [
+      "add",
+      "physical",
+      0
+    ],
+    "M14": [
+      "signed",
+      "dro",
+      0
+    ],
+    "M15": [
+      "kinetic",
+      "physical",
+      0.5
+    ]
+  },
+  "rank": "M11a",
+  "robust": "M13physical",
+  "head": "M12",
+  "protocol": "3daf057529a89980a05fed2c4424acffbfe2ca867a1224a85f26105a6609891f",
+  "cv_scores": "d65df78bcc00c53e243fa7193829e02a2d95b93f3771b621b6806fd1e53025a7",
+  "splits": "1c15bd6f2e1d0f4932060f484fef8afc3906debce16b5f8cec5167148a07ee16"
+}

@@ -15,8 +15,8 @@ import extract_motor_noise as motor
 from db_preprocessing.scripts.leg_odometry import estimate_leg_odometry
 
 
-def source_files(out):
-    root = ROOT / "src/sim_to_real_data"
+def restore_1118(out):
+    """Materialize the six Git-backed recordings for stages that require raw traces."""
     restored = out / "cache/raw_1118"
     restored.mkdir(parents=True, exist_ok=True)
     rev = "e26423f"
@@ -39,9 +39,17 @@ def source_files(out):
     )
     for name in names:
         if name.endswith(".npz"):
-            (restored / Path(name).name).write_bytes(
-                subprocess.check_output(["git", "-C", str(ROOT), "show", rev + ":" + name])
-            )
+            target = restored / Path(name).name
+            if not target.exists():
+                target.write_bytes(
+                    subprocess.check_output(["git", "-C", str(ROOT), "show", rev + ":" + name])
+                )
+    return restored
+
+
+def source_files(out):
+    root = ROOT / "src/sim_to_real_data"
+    restored = restore_1118(out)
     for folder in [restored, *sorted(p for p in root.iterdir() if p.is_dir())]:
         sims = {E.trial_key(p): p for p in folder.glob("*_sim.npz")}
         for path in sorted(folder.glob("*.npz")):

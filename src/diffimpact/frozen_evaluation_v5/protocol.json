@@ -1,0 +1,24 @@
+{
+  "purpose": "Selection, timing and transmission diagnostics. No fitting, correction, policy or cost changes.",
+  "cohort": "V2 Controller and held-out RL only. Focus is nested in Controller, command 0.6 or 0.8 m/s.",
+  "primary": "Focus mean FR minus FL difference in 25-50 ms A-weighted level over all 200 Hz 40 ms front anchors versus accepted subset at identical front time. Equal recording weights.",
+  "threshold_ms": [
+    40,
+    30,
+    20,
+    10,
+    0
+  ],
+  "grids": [
+    "held200",
+    "native",
+    "ticks200"
+  ],
+  "fixed": "unchanged 60 ms swing and original hysteresis. Vary minimum stance alone. Rebuild 80 ms groups. Keep singles and ambiguous groups.",
+  "microphone": "Sensitivity only, body frame (x=0.15,z=0.10) m, y=-0.10,0,+0.10 m. Equal incoherent front/rear point power and isolated foot scenarios, gain proportional to inverse distance squared.",
+  "vibration": "native 2 ms interpolated vector fluctuation RMS over 25 to 50 ms and audio versus pre-contact. No inference of structural modes.",
+  "seed": 1026,
+  "boot": 5000,
+  "supplement": "Post-hoc integer-tick comparison for 200 Hz duration and grouping boundaries. Raw trailing pressure re-crossing audit.",
+  "exploratory_bridge": "Native 40 ms stance with original BOUNCE_GAP strictly below 10,20,40 ms, chosen after pulse inspection."
+}

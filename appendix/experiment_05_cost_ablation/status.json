@@ -1,0 +1,5 @@
+{
+  "experiment": 5,
+  "status": "PARTIAL",
+  "note": "Offline sensitivity only. No matched RL training logs."
+}

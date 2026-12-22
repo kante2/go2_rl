@@ -1,0 +1,9 @@
+{
+  "input_hashes": {
+    "manifest.csv": "7ecca6bc655e48e595e6197c93682f75607e5b0d3a8cc992f17ccbb7ce7cb6f0",
+    "events.csv": "c5dad4e2c4467cde150df3ef94841563614a22326d55c445bc76a3d92b60ce31",
+    "front_contact_audit.csv": "e957a7d19abc8569827134dc1f930cf6936ef2050e3c20371fe9bb8ac7bfe4c1"
+  },
+  "detector_sha256": "0d08f8b6b3bc81dfbd44991cc43e3903a6945ad572ca7b791e1f74a9f5a716b4",
+  "urdf_sha256": "8f4571b49f35ce04b8833d561c403bddeb9cd8f7077e2ddbee82895726de487c"
+}

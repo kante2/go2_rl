@@ -1,0 +1,30 @@
+{
+  "status": "passed",
+  "events": 2901,
+  "recordings": 59,
+  "same_as_v1": true,
+  "train_only_fit_stationarity": true,
+  "checked_addon_fits": 100,
+  "summary_rows": 20,
+  "paired_estimates": 192,
+  "bootstrap_draws": 5000,
+  "png_pdf_pairs": 5,
+  "report_links_checked": true,
+  "python": "3.10.12",
+  "packages": {
+    "torch": "2.14.1+cpu",
+    "numpy": "1.26.4",
+    "scipy": "1.15.3",
+    "pandas": "2.3.3",
+    "Pillow": "12.3.0",
+    "matplotlib": "3.10.9"
+  },
+  "code_sha256": {
+    "ablation.py": "82d945d13ac0dccb021a3d864d9e63fb0fca775326274b937e823ce29cc056f5",
+    "charts_v3.py": "10c7fb29f16ce97a6fa6576b222db36733788f7978f1abc7dd925eebd3e8d451",
+    "evaluate_v3.py": "4cf0264d0917f34db6903fe58e64bb6bdcd083f1cf6f2248a05efb83ee1fc43d",
+    "patterns.py": "069d0fadfde47397133ea985e296254bec39c1e95c87a9da99e23a94c4ca2d21",
+    "run.py": "f9e8f0407ac6b7a104691a0ac9e5d5b5db9c5bc64bc73078fe395ca920246946",
+    "verify_v3.py": "cbdf5d9a1a06d4b2987687418923b2b1c5d6e3c5ad0fde0c974e1a281af404e4"
+  }
+}

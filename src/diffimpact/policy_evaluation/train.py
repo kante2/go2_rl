@@ -12,7 +12,7 @@ import pandas as pd
 from common import FEATURES, MODEL, OFFSET, OUT, ROOT, SEED, digest, write_json
 import train_diffimpact as T
 from diffimpact_model import DiffImpact
-from dataset import calibration_chunks
+from dataset import calibration_chunks, restore_1118
 
 
 def training_inputs(out):
@@ -28,6 +28,7 @@ def training_inputs(out):
 
 
 def make_background(out, roster):
+    restore_1118(out)
     clips = []
     sources = {}
     for r in roster.itertuples():

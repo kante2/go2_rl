@@ -1,0 +1,19 @@
+{
+  "status": "passed",
+  "python": "3.10.12",
+  "events": 2901,
+  "recordings": 59,
+  "simulation_events": 722,
+  "maximum_matching_checks": 177,
+  "heads_verified": 12,
+  "summary_rows": 28,
+  "figure_pairs": 4,
+  "code_sha256": {
+    "charts_v4.py": "9c29a1c5df0c641c919f26ad21faf9b8a7254eadcd7003c8896c11a007a14d83",
+    "match_v4.py": "da0d717e761ef84fb2c3896b88d1721c738506684a0c657173b98b61259dcbaa",
+    "metrics_v4.py": "b2efa5242df6edc3f46448bb4c1ba070eae75fb77c4ecef272d1870c1aa09117",
+    "run.py": "0d9be14d53133c7fec5f475f7385dbd66999f9611cd74f536c434c1e820eb19e",
+    "study.py": "fcab0dd15944cb2995615ec93b34d3f08c3d7fff9b23bad45b7e789605494bec",
+    "time_check.py": "1c25891fa3a5a0386f9ee8d684aa334b01ba578d1316d8f9232f5ce14200955c"
+  }
+}

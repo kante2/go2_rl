@@ -8,6 +8,10 @@ from common import OUT as BASE, ROOT, digest
 
 def read_force(row):
     path = ROOT / row.source
+    if not path.exists() and path.parent == BASE / "cache/raw_1118":
+        from dataset import restore_1118
+
+        restore_1118(BASE)
     if digest(path.read_bytes()) != row.raw_sha256:
         raise ValueError(f"Changed sensor source: {path}")
     with np.load(path) as z:

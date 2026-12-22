@@ -9,6 +9,9 @@ from extract_touchdowns import trial_key
 
 
 def audit(out):
+    from dataset import restore_1118
+
+    restore_1118(out)
     roster = pd.read_csv(out / "dataset/dataset_split.csv")
     assert roster.recording_id.is_unique and roster.raw_sha256.is_unique
     assert roster.audio_sha256.is_unique and roster.sensor_sha256.is_unique

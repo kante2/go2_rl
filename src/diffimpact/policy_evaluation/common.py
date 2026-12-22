@@ -10,7 +10,8 @@ MODEL = HERE.parent
 ROOT = MODEL.parents[1]
 sys.path.insert(0, str(MODEL))
 sys.path.insert(0, str(ROOT / "src"))
-OUT = ROOT / "plots/prediction/results/noise_prediction_evaluation"
+from prediction_paths import ORIGINAL as OUT
+
 SEED = 1026
 SECTIONS = {"RL": "section1_rl_to_rl", "Controller": "section2_rl_to_controller"}
 WALKING_MOTIONS = ("Forward", "Backward", "Lateral", "Rotation", "Mixed")

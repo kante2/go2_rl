@@ -1,0 +1,13 @@
+experiment,png,source,rows,width,height,dpi
+5,experiment_05_cost_ablation/figures/A.png,experiment_05_cost_ablation/figures/A.csv,12,1905,1395,300
+5,experiment_05_cost_ablation/figures/A_ppt.png,experiment_05_cost_ablation/figures/A.csv,12,1905,1395,300
+5,experiment_05_cost_ablation/figures/AB_tradeoff.png,experiment_05_cost_ablation/figures/AB_tradeoff.csv,24,3810,1395,300
+5,experiment_05_cost_ablation/figures/AB_tradeoff_ppt.png,experiment_05_cost_ablation/figures/AB_tradeoff.csv,24,3810,1395,300
+5,experiment_05_cost_ablation/figures/B.png,experiment_05_cost_ablation/figures/B.csv,12,1905,1395,300
+5,experiment_05_cost_ablation/figures/B_ppt.png,experiment_05_cost_ablation/figures/B.csv,12,1905,1395,300
+5,experiment_05_cost_ablation/figures/C.png,experiment_05_cost_ablation/figures/C.csv,13572,1905,1395,300
+5,experiment_05_cost_ablation/figures/C_ppt.png,experiment_05_cost_ablation/figures/C.csv,13572,1905,1395,300
+5,experiment_05_cost_ablation/figures/CD_cost.png,experiment_05_cost_ablation/figures/CD_cost.csv,13584,3810,1395,300
+5,experiment_05_cost_ablation/figures/CD_cost_ppt.png,experiment_05_cost_ablation/figures/CD_cost.csv,13584,3810,1395,300
+5,experiment_05_cost_ablation/figures/D.png,experiment_05_cost_ablation/figures/D.csv,12,1905,1395,300
+5,experiment_05_cost_ablation/figures/D_ppt.png,experiment_05_cost_ablation/figures/D.csv,12,1905,1395,300

@@ -1,0 +1,19 @@
+{
+ "version":4,
+ "scope":"Existing v1 split only. Exploratory. Never use QPace or QuietPaw external recordings. No costs or checkpoints changed.",
+ "primary_diagnostic":"Mean FR+RL minus FL+RR 25-50 ms dBA in Focus after matching within recording. Equal weight per represented recording.",
+ "match":"one-to-one without replacement, maximum cardinality then minimum squared scaled distance; no audio, IMU or outcome in assignment",
+ "controls":["front_touchdown_speed_mps","rear_touchdown_speed_mps","relative_timing_ms","actual_speed_mps"],
+ "calipers":[0.10,0.10,10,0.10],
+ "scales":[1,0.5,2],
+ "windows":["L0_25","L25_50","L50_80"],
+ "durations":[25,25,30],
+ "new_features":["front_recovery","rear_recovery","acc_fluctuation","gyro_fluctuation"],
+ "features":"200 Hz, 25 through 45 ms. Foot load recovery from earlier running trough within window, limited by preceding peak. Body vector RMS around window mean.",
+ "models":{"M5":[],"M6R":["front_recovery","rear_recovery"],"M6V":["acc_fluctuation","gyro_fluctuation"],"M6":["front_recovery","rear_recovery","acc_fluctuation","gyro_fluctuation"]},
+ "primary_model":"M6 vs M4 Controller MAE and Focus contrast. No model selection.",
+ "fit":"For each window, allocate frozen M0 impact energy by training recording-balanced average measured total energy shares. Use M4 features plus indicated columns. Standardize log features (log1p for recovery and fluctuations) and fit each head using equal recording weight dBA MSE with zero intercept. Same background power in each window. Sum by duration in linear space.",
+ "ridge":0.05,
+ "seed":1026,
+ "boot":5000
+}

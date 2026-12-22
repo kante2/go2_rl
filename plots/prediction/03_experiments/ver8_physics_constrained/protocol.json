@@ -1,0 +1,27 @@
+{
+ "version":8,
+ "question":"Can RL-only residual models improve cross-gait performance relative to M9?",
+ "source_sha256":{"inputs.csv":"85e297fbc262892f1e2f28037c0d4d00272dc62ac597f7ef856d1fa49655386c","provenance.json":"c4e13adcf834e01f18b22ceacbf42629525f58e56e9c5cbe490a8c869f908296","rl_only_events.csv":"da9bb4fd00225f330f83ad72f94cb0f2ac05aca46af70865aee872db79ef2350"},
+ "training":"Only the original 639 RL training pairs. Fixed M0 throughout, including inner CV. Refit all normalization per split. Use all 33 Ver.7 features. Single CPU thread. Equal recording weights. No early stopping.",
+ "inner_cv":"4 recording folds ordered by mean touchdown speed within motion, contiguous chunks, hold out each original RL training recording once. The frozen M0 prior has seen the inner validation recordings. This CV selects residuals only.",
+ "seeds":[1026,1027,1028],"steps":300,"lr":0.003,"weight_decay":0.01,"width":24,"eta":0.02,
+ "base":"Mean total linear energy of three seed networks. M7, M9 and MLP replay Ver.7. Additive residual is softplus(f-2) scaled by mean training impact energy.",
+ "candidates":{
+   "MLP":["direct","erm",0],"M7":["add","erm",0],"M9":["add","dro",0],
+   "M11a":["add","dro",0.5],"M11b":["add","dro",2.0],
+   "M12":["kinetic","dro",0],
+   "M13mix":["add","mix",0],"M13cap":["add","cap",0],"M13entropy":["add","entropy",0],"M13physical":["add","physical",0],
+   "M14":["signed","dro",0]
+ },
+ "rank":"Mean over recordings of within-recording mean softplus(-sign(dy)*dp/1dB) on every unordered pair with distinct measured levels.",
+ "kinetic":"Scale the positive residual by 0.5 * mean_mass * touchdown_speed_mps^2 divided by its training weighted mean.",
+ "signed":"Multiply impact energy by 10^(6*tanh(f)/10), background unchanged.",
+ "mix":"Half ERM, half M9 group loss.",
+ "cap":"Project the group distribution after each step by capping at 0.25 and proportionally redistributing excess.",
+ "entropy":"KL regularization toward initial group prior, log-weight retention 0.98.",
+ "physical":"Four equal initial families of training tertiles of touchdown speed, effective mass, summed impulse and absolute early work.",
+ "selection":"Minimize recording macro MAE + 0.25 * mean MAE of six worst recordings + 1 dB * macro inversion-or-tie fraction. Lexical tie break. Select M11 and M13 separately. M15 combines their rank and group choices with the lowest-score head among M9,M12,M14. Best new M11-M15 by same CV score is the primary challenger to M9. Lock before held-out prediction.",
+ "test":"Original RL 6 recordings / 155 pairs and all Controller 29 / 2107. Primary paired Controller MAE difference vs M9. Claim improvement if upper 95% bound below zero and held-out RL MAE <= 1. All secondary intervals exploratory. Controller already explored in previous studies. No QPace or QuietPaw external recordings.",
+ "bootstrap":5000,"seed":1026,
+ "goals":{"RL_mae":1.0,"Controller_mae":2,"rmse":2.5,"r2":0.3,"rho":0.65,"centered_rho":0.5,"under5":0.05,"gap":1.0}
+}

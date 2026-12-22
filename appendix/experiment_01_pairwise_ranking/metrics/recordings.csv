@@ -1,0 +1,7 @@
+recording,split,n_real,n_sim,gt_median,pred_real_median,pred_sim_median,gt_iqr,pred_real_iqr,pred_sim_iqr,real_rmse_db,real_bias_db,real_pearson,sim_minus_gt_median_db,motion,n,gt,split_v,label
+real_sim_1126/LATERAL_1.0_0.5_0.3_v2,val,22,22,61.41,61.366,61.146,1.36,0.916,0.412,0.689,0.001,0.599,-0.264,Lateral,22,61.40848187409043,RL,L1
+real_sim_1126/STRAIGHT_0.7_0.5_0.3_v2,val,27,27,62.45,61.22,63.588,1.425,0.978,0.271,1.428,-1.041,0.756,1.138,Forward,27,62.44588145980039,RL,F1
+real_sim_rotation/NORMAL_0.5_0.5_0.5_v5,val,28,22,58.26,58.863,60.084,1.343,1.03,0.177,1.247,0.651,0.21,1.824,Rotation,28,58.26126081650207,RL,R1
+real_sim_rotation/NORMAL_0.5_0.5_v4,val,25,22,60.93,61.225,61.828,1.25,0.884,2.494,1.356,0.27,-0.055,0.898,Lateral,25,60.93223334824959,RL,L2
+real_sim_straight/NORMAL_0.5_0.5_v3,val,25,22,59.94,60.034,61.226,1.73,0.951,2.253,1.148,-0.192,0.694,1.286,Forward,25,59.94433531080966,RL,F2
+real_sim_straight/NORMAL_1.0_0.5_v6,val,28,21,63.395,62.912,63.204,1.405,1.578,0.798,1.058,-0.143,0.72,-0.191,Forward,28,63.394217938973895,RL,F3

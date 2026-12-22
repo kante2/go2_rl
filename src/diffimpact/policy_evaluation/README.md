@@ -1,6 +1,6 @@
 # Recording-level DiffImpact evaluation
 
-This offline experiment uses the physical predictor from origin/1026 (58ca928). Outputs default to `plots/prediction/results/noise_prediction_evaluation`. The model equations and original training functions live one directory above this pipeline.
+This offline experiment uses the physical predictor from origin/1026 (58ca928). Outputs default to `plots/prediction/05_archive/original_evaluation`. The model equations and original training functions live one directory above this pipeline.
 
 ## Run
 

@@ -1,0 +1,145 @@
+{
+  "frozen_table": "dcb30734c9679dc1bf93f3e146fa320dc1e7b0ebfec8f8019a282fde2d5b50ea",
+  "fit_recordings": [
+    "real_sim_1118/NORMAL_01",
+    "real_sim_1118/NORMAL_04",
+    "real_sim_1126/LATERAL_1.0_0.5_0.3_v1",
+    "real_sim_1126/LATERAL_1.0_0.7_0.3_v1",
+    "real_sim_1126/LATERAL_1.0_0.7_0.3_v2",
+    "real_sim_1126/STRAIGHT_0.5_0.5_0.3_v1",
+    "real_sim_1126/STRAIGHT_0.5_0.5_0.3_v2",
+    "real_sim_1126/STRAIGHT_0.7_0.5_0.3_v1",
+    "real_sim_1126/STRAIGHT_1.0_0.5_0.3_v1",
+    "real_sim_1126/STRAIGHT_1.0_0.5_0.3_v2",
+    "real_sim_rotation/NORMAL_0.5_0.5_0.5_v1",
+    "real_sim_rotation/NORMAL_0.5_0.5_0.5_v2",
+    "real_sim_rotation/NORMAL_0.5_0.5_0.5_v3",
+    "real_sim_rotation/NORMAL_0.5_0.5_0.5_v4",
+    "real_sim_rotation/NORMAL_0.5_0.5_v1",
+    "real_sim_rotation/NORMAL_0.5_0.5_v2",
+    "real_sim_rotation/NORMAL_0.5_0.5_v3",
+    "real_sim_straight/NORMAL_0.5_0.5_v1",
+    "real_sim_straight/NORMAL_0.5_0.5_v2",
+    "real_sim_straight/NORMAL_0.7_0.5_v1",
+    "real_sim_straight/NORMAL_0.7_0.5_v2",
+    "real_sim_straight/NORMAL_0.7_0.5_v3",
+    "real_sim_straight/NORMAL_1.0_0.5_v4",
+    "real_sim_straight/NORMAL_1.0_0.5_v5"
+  ],
+  "models": {
+    "M0": {
+      "features": [],
+      "log_mean": [],
+      "log_sd": [],
+      "beta_db": []
+    },
+    "M1": {
+      "features": [
+        "mean_mass"
+      ],
+      "log_mean": [
+        -1.9754335133943677
+      ],
+      "log_sd": [
+        0.10887522848250222
+      ],
+      "beta_db": [
+        -0.41679659148443016
+      ],
+      "train_range_low": [
+        0.1170972696707315
+      ],
+      "train_range_high": [
+        0.1704309297379484
+      ],
+      "gradient_inf": 1.2294644191612747e-09
+    },
+    "M2": {
+      "features": [
+        "work_abs_0_20",
+        "power_peak_0_20"
+      ],
+      "log_mean": [
+        -0.38616361259988424,
+        3.7666903602284494
+      ],
+      "log_sd": [
+        0.6269628214515337,
+        0.5815611936536337
+      ],
+      "beta_db": [
+        0.2669465120080229,
+        0.30029788637335875
+      ],
+      "train_range_low": [
+        0.1449209230510808,
+        11.39843614833097
+      ],
+      "train_range_high": [
+        2.4263104023807798,
+        147.78333093952614
+      ],
+      "gradient_inf": 6.567706257315509e-10
+    },
+    "M3": {
+      "features": [
+        "tangent_peak_20_50"
+      ],
+      "log_mean": [
+        -0.6093031885666914
+      ],
+      "log_sd": [
+        0.547591801969779
+      ],
+      "beta_db": [
+        0.5699595665236284
+      ],
+      "train_range_low": [
+        0.11382639338486901
+      ],
+      "train_range_high": [
+        1.4493528607816542
+      ],
+      "gradient_inf": 1.0462106875275268e-10
+    },
+    "M4": {
+      "features": [
+        "mean_mass",
+        "work_abs_0_20",
+        "power_peak_0_20",
+        "tangent_peak_20_50"
+      ],
+      "log_mean": [
+        -1.9754335133943675,
+        -0.3861636125998841,
+        3.766690360228447,
+        -0.6093031885666912
+      ],
+      "log_sd": [
+        0.1088752284825022,
+        0.6269628214515336,
+        0.5815611936536336,
+        0.5475918019697789
+      ],
+      "beta_db": [
+        -0.07513573842673854,
+        0.1200922140083551,
+        0.18564915792435063,
+        0.2575077559084338
+      ],
+      "train_range_low": [
+        0.1170972696707315,
+        0.1449209230510808,
+        11.39843614833097,
+        0.11382639338486901
+      ],
+      "train_range_high": [
+        0.1704309297379484,
+        2.4263104023807798,
+        147.78333093952614,
+        1.4493528607816542
+      ],
+      "gradient_inf": 2.711259453926085e-09
+    }
+  }
+}

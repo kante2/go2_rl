@@ -1,0 +1,24 @@
+.mpl/
+__pycache__/
+
+# Regenerated exports and review sheets. Keep report illustrations and the slide selection.
+/summary/*.zip
+/summary/ppt_*.png
+/summary/review_*.png
+/experiment_*/figures/*
+!/experiment_01_*/figures/A_condition.png
+!/experiment_01_*/figures/B_difference.png
+!/experiment_01_*/figures/C_matrix.png
+!/experiment_02_*/figures/[ABC]_M0.png
+!/experiment_02_*/figures/D_motion.png
+!/experiment_02_*/figures/E_pooling.png
+!/experiment_03_*/figures/[A-D].png
+!/experiment_04_*/figures/[A-F]_M0.png
+!/experiment_04_*/figures/[A-D]_M12.png
+!/experiment_04_*/figures/A_PE.png
+!/experiment_05_*/figures/[A-D].png
+!/experiment_06_*/figures/[ACF]_comparison.png
+!/experiment_06_*/figures/[AF]_M12_external.png
+!/experiment_06_*/figures/[BE].png
+!/experiment_06_*/figures/D_M0.png
+/experiment_*/figures/*_ppt.png

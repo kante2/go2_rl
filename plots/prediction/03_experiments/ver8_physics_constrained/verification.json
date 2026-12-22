@@ -1,0 +1,11 @@
+{
+  "status": "passed",
+  "checkpoints": 168,
+  "cv_pairs": 639,
+  "evaluation_pairs": 2262,
+  "final_seed_predictions": 54288,
+  "max_replay_error_db": 9.805577278143573e-06,
+  "figure_sets": 17,
+  "primary": "M12",
+  "improved": false
+}

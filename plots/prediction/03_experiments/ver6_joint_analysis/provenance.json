@@ -1,0 +1,16 @@
+{
+  "input_hashes": {
+    "ver2_residual_analysis/events.csv": "c5dad4e2c4467cde150df3ef94841563614a22326d55c445bc76a3d92b60ce31",
+    "ver4_impact_analysis/matched_pairs.csv": "3b4df4bb1e46e198370f27054225b03263c7eeeb6d706e78919965c68e99a8ce",
+    "ver5_touchdown_detection/recordings.csv": "5bfa1f44d183acf495c95d5ca23b8a8f57b6827e9a5872d13a2470f1b0f06a8b",
+    "ver5_touchdown_detection/groups.csv": "c0c7172d8de4b554853526b61240489cfce2a7e7b6320588c4e13dad2657c81f",
+    "ver5_touchdown_detection/front_anchors.csv": "3dd41f007bb49821068f5676524915221bc3786146efc22f1c72970d23f27611",
+    "ver2_residual_analysis/provenance.json": "fdc8dbd2f78834bd1b6ce9245710c94e190d0bc323e44b8a68fb607bb88ea058"
+  },
+  "table_sha256": "dcb30734c9679dc1bf93f3e146fa320dc1e7b0ebfec8f8019a282fde2d5b50ea",
+  "urdf_sha256": "8f4571b49f35ce04b8833d561c403bddeb9cd8f7077e2ddbee82895726de487c",
+  "replay_error_db": 7.105427357601002e-15,
+  "original": 2262,
+  "bridge20": 3141,
+  "front": 3119
+}

@@ -1,0 +1,21 @@
+{
+ "reference_commit": "8f0677f6a03f0789f496da35777c7fbb9d02c7fa",
+ "table_sha256": "dcb30734c9679dc1bf93f3e146fa320dc1e7b0ebfec8f8019a282fde2d5b50ea",
+ "partition": "pred_vs_real_v1126/pred_vs_real_metrics.csv recording labels plus 1104 external",
+ "primary": "A80 total using reconstructed training-only fixed PSD, provisional +118 dB",
+ "secondary": "impact minus local pre-touchdown (-20,-5) ms background in linear units, invalid if nonpositive",
+ "timing": "200Hz hold, swing 60ms stance 40ms, diagonal 80ms, bounce 0, additional lag 0",
+ "support": "training P01-P99 included, tails to extrema inclusive, otherwise extrapolation; worst of front/rear/delay",
+ "speed_bin_mps": 0.1,
+ "loud_quantiles": [0.9,0.95],
+ "quiet_failure": "measured >= train P90 and prediction <= train measured median",
+ "matching": "active forward, same diagonal, maximize count then minimize scaled Euclidean distance without replacement. speed caliper 0.05 m/s (half speed bin); additionally each foot 0.5 train SD and delay 2 ticks for physical matching",
+ "calipers": {"speed":0.05,"foot_train_sd":0.5,"delay_ms":10},
+ "ranking": "within recording; nonzero measured difference >= 0/1/2/3 dB, prediction ties count zero wins",
+ "bootstrap": 5000,
+ "seed": 1026,
+ "ci": "percentile whole recording bootstrap, paired for model variants; resample and rematch both sets of recordings for matching",
+ "false_quiet_denominator": "all events, also conditional on loud",
+ "representative": "closest to median recording MAE, lexicographic tie",
+ "clip_inputs": false
+}

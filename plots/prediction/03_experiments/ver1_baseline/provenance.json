@@ -1,0 +1,107 @@
+{
+  "recordings": 60,
+  "hash_signatures": 67890,
+  "full_audio_and_joint_duplicates": 0,
+  "shared_pcm_or_joint_fingerprints": 0,
+  "command_companions": {
+    "raw_1118/NORMAL_01": {
+      "source": "e26423f:src/sim_to_real_data/real_sim/NORMAL_01_20261118_155249_sim.npz",
+      "sha256": "002c546e307a0e3cf67b7409a6ca4d99a73fe9e77ab0bd8e8f5bc2457cd3e86c"
+    },
+    "raw_1118/NORMAL_04": {
+      "source": "e26423f:src/sim_to_real_data/real_sim/NORMAL_04_20261118_173732_sim.npz",
+      "sha256": "d083d30f2ff2f92ecfed96d7fe86e843f44566634cb6549f7bdf4f3604e69312"
+    },
+    "real_sim_rotation/NORMAL_0.5_0.5_0.5_v1": {
+      "source": "src/sim_to_real_data/real_sim_rotation/NORMAL_0.5_0.5_0.5_v1_20261120_175034_sim.npz",
+      "sha256": "c07f651bd50b15bb8a3e0175f24ecaabe18a30bf24c145a7cee063bde98d7a00"
+    },
+    "real_sim_rotation/NORMAL_0.5_0.5_0.5_v2": {
+      "source": "src/sim_to_real_data/real_sim_rotation/NORMAL_0.5_0.5_0.5_v2_20261120_175054_sim.npz",
+      "sha256": "0e025d4d8d20ce826d4405802716498071a49600dfa65d74578cc0fbe31a134a"
+    },
+    "real_sim_rotation/NORMAL_0.5_0.5_0.5_v3": {
+      "source": "src/sim_to_real_data/real_sim_rotation/NORMAL_0.5_0.5_0.5_v3_20261120_175352_sim.npz",
+      "sha256": "3ea655b33dffa8d41a36e87bfaa0ba560aa9b4498d177ff54636d0c0b71cb9bc"
+    },
+    "real_sim_rotation/NORMAL_0.5_0.5_0.5_v4": {
+      "source": "src/sim_to_real_data/real_sim_rotation/NORMAL_0.5_0.5_0.5_v4_20261120_175408_sim.npz",
+      "sha256": "09742cb1cf65997b6253f5eeef223b01251d38a9d920055adc95afbd491dcc37"
+    },
+    "real_sim_rotation/NORMAL_0.5_0.5_0.5_v5": {
+      "source": "src/sim_to_real_data/real_sim_rotation/NORMAL_0.5_0.5_0.5_v5_20261120_175426_sim.npz",
+      "sha256": "ceea0c1a7b0cd63e92ae960fe33d09d3902990a015f1dcdd9ce8b2acab84be5d"
+    },
+    "real_sim_rotation/NORMAL_0.5_0.5_v1": {
+      "source": "src/sim_to_real_data/real_sim_rotation/NORMAL_0.5_0.5_v1_20261120_174434_sim.npz",
+      "sha256": "000cd2f5b3a9695abf44a70a377c347cc44d6bb069b2a683a2e23d5672ec8eeb"
+    },
+    "real_sim_rotation/NORMAL_0.5_0.5_v2": {
+      "source": "src/sim_to_real_data/real_sim_rotation/NORMAL_0.5_0.5_v2_20261120_174452_sim.npz",
+      "sha256": "9fd53d82abea17bb31602136325be2906321c1f35a2f7eba74819ba2b4d761b5"
+    },
+    "real_sim_rotation/NORMAL_0.5_0.5_v3": {
+      "source": "src/sim_to_real_data/real_sim_rotation/NORMAL_0.5_0.5_v3_20261120_174509_sim.npz",
+      "sha256": "a025cd23203599588121ee440ae744ba6001157303aac8ab98e3d373a4b12b89"
+    },
+    "real_sim_rotation/NORMAL_0.5_0.5_v4": {
+      "source": "src/sim_to_real_data/real_sim_rotation/NORMAL_0.5_0.5_v4_20261120_174624_sim.npz",
+      "sha256": "4f467cbe96362ce531077e35c71e75168fe1a74567f6423fc857bdd091c2b352"
+    },
+    "real_sim_straight/NORMAL_0.5_0.5_v1": {
+      "source": "src/sim_to_real_data/real_sim_straight/NORMAL_0.5_0.5_v1_20261120_172657_sim.npz",
+      "sha256": "931d31f68b4337296d36dd27246744bab490fff5d46567d7c7374c204c4ff78d"
+    },
+    "real_sim_straight/NORMAL_0.5_0.5_v2": {
+      "source": "src/sim_to_real_data/real_sim_straight/NORMAL_0.5_0.5_v2_20261120_172757_sim.npz",
+      "sha256": "f141103b91b6855f43ea722a7ca2bf49dc1929bb021739cadd4c7aea1dff31e7"
+    },
+    "real_sim_straight/NORMAL_0.5_0.5_v3": {
+      "source": "src/sim_to_real_data/real_sim_straight/NORMAL_0.5_0.5_v3_20261120_172825_sim.npz",
+      "sha256": "22bd5ce0fad2aac5adb9a005eeed6ffa2d7a9cf7a4fd39809381d1c26ea2a41a"
+    },
+    "real_sim_straight/NORMAL_0.7_0.5_v1": {
+      "source": "src/sim_to_real_data/real_sim_straight/NORMAL_0.7_0.5_v1_20261120_173157_sim.npz",
+      "sha256": "b22fc14bb6549d20194d936855e95dae3adb7af7d101e891bc4cfe7ee5684d50"
+    },
+    "real_sim_straight/NORMAL_0.7_0.5_v2": {
+      "source": "src/sim_to_real_data/real_sim_straight/NORMAL_0.7_0.5_v2_20261120_173314_sim.npz",
+      "sha256": "9f34f329a069e2be24d1781ee6f4226c41514ea5edd56c8b54f29e8bf3de69c5"
+    },
+    "real_sim_straight/NORMAL_0.7_0.5_v3": {
+      "source": "src/sim_to_real_data/real_sim_straight/NORMAL_0.7_0.5_v3_20261120_173413_sim.npz",
+      "sha256": "c55b07fab3548e828fc8523d4c172cbac0fa149efb1554b1b9256385e3264501"
+    },
+    "real_sim_straight/NORMAL_1.0_0.5_v4": {
+      "source": "src/sim_to_real_data/real_sim_straight/NORMAL_1.0_0.5_v4_20261120_173617_sim.npz",
+      "sha256": "6ea3e43300f07ea19678f95bc749fbc5e110e8d36a89d6095d5477d762664e85"
+    },
+    "real_sim_straight/NORMAL_1.0_0.5_v5": {
+      "source": "src/sim_to_real_data/real_sim_straight/NORMAL_1.0_0.5_v5_20261120_173722_sim.npz",
+      "sha256": "f82c60fc26f7ab478827338490f5d16cce7175d55d2b84ee286602d6409ca3b3"
+    },
+    "real_sim_straight/NORMAL_1.0_0.5_v6": {
+      "source": "src/sim_to_real_data/real_sim_straight/NORMAL_1.0_0.5_v6_20261120_173834_sim.npz",
+      "sha256": "e7e1eda7322299056d799764cf63e8aa7118fcd2062246c97e8bdf0efc699c3a"
+    }
+  },
+  "reference_commit": "58ca928dd9f1739cca852e4a0904fb55a49bb105",
+  "restored_baseline_1118_commit": "e26423f0ba2b167dbf127a6bb6ac9332077a111a",
+  "source_hashes": {
+    "extract_touchdowns.py": "0d08f8b6b3bc81dfbd44991cc43e3903a6945ad572ca7b791e1f74a9f5a716b4",
+    "make_pairs.py": "38ec1cac2f83a354449863dbbcaef8a35aeaae0812601b30c13689e0eaa7ec6e",
+    "diffimpact_model.py": "c783dac0c4b48467d3aa41c801fd0533897f1ec639cace869e9314c444da7f81",
+    "train_diffimpact.py": "b57b4ca95da4844e9175d6f19490359a130ea49fef1d64241092b4f30a18b841",
+    "eval_external.py": "bf6a8a8da007db89cbd8b1498a4373ff5b958f5e005813ab138a9c1cc8157266",
+    "extract_motor_noise.py": "6878459c8c8c1bc938bf48628f4713d76c9840c95b65086d3c26988825d1d29f"
+  },
+  "auxiliary_source_hashes": {
+    "src/db_prediction/preprocessing/go2_kinematics.py": "9f431971297d8bd975ef0a49d6b645ff5d00a1270898d98fd2169e1652c69be4",
+    "src/db_prediction/preprocessing/models/go2_description.urdf": "8f4571b49f35ce04b8833d561c403bddeb9cd8f7077e2ddbee82895726de487c",
+    "src/db_preprocessing/scripts/go2_kinematics.py": "82d543e9cdf0bb1a377d59128550482ed533babddf04a2b9393b7db21b46c65e",
+    "src/db_preprocessing/scripts/leg_odometry.py": "a42ee43ced7b9ce599310795f7a482236ff9291f3ee1623b2403a5e46a3177e3",
+    "src/db_preprocessing/models/go2_description.urdf": "8f4571b49f35ce04b8833d561c403bddeb9cd8f7077e2ddbee82895726de487c",
+    "src/db_collector/7208479.txt": "23b8ef4dfa7f555f789d092c4fa276fca1456d1f8f7dd45d76460aa6dd2d1ab7"
+  },
+  "checks": "Full PCM and joint arrays; content-defined non-silent 256-sample PCM and moving 32-frame joint windows. Does not prove independence of repeat trials in the same laboratory."
+}

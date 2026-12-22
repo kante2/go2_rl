@@ -1,0 +1,41 @@
+{
+  "sources": {
+    "NORMAL_07_20261118_174116.npz": {
+      "n": 47,
+      "sha256": "b08568be16e6f5974e71cf0df941e4bc7fcb92963395b06fac9ae6d346008b77"
+    },
+    "STOP_1.0_0.7_0.3_v2_20261126_224632.npz": {
+      "n": 19,
+      "sha256": "5c99aa7cd848e2d4fb44702435bc12ab2b449c4d8af953c94ae024f7f9860dec"
+    },
+    "OFF_0.5_0.5_0.3_v1_20261126_225328.npz": {
+      "n": 18,
+      "sha256": "76793578ba33a8be8272569af6f3788e8574350a66f68167d1e7cbe2de239795"
+    }
+  },
+  "info": {
+    "walk_pre_segments": 639,
+    "motor_noise_segments": 1848,
+    "walk_pre_var_db": -59.07430026684766,
+    "motor_var_db": -61.47647066865921,
+    "combined_var_db": -59.77719677051517
+  },
+  "reconstruction": "documented sources, per-record stationary segmentation; original merged chunks unavailable",
+  "background_energy": 4.803484059574429e-07,
+  "background_dba": 54.81556353828073,
+  "fs": 48000,
+  "clip_s": [
+    -0.02,
+    0.08
+  ],
+  "measurement_s": [
+    0,
+    0.08
+  ],
+  "pre_s": [
+    -0.02,
+    -0.005
+  ],
+  "offset_db": 118,
+  "lag_ms": 0
+}

@@ -22,10 +22,41 @@ __pycache__/
 .live_monitor_*/
 
 # Noise prediction evaluation: keep the dataset and training files linked in the reports.
-/plots/prediction/results/noise_prediction_evaluation/cache/
-/plots/prediction/results/noise_prediction_evaluation/dataset/*
-!/plots/prediction/results/noise_prediction_evaluation/dataset/dataset_split.csv
-!/plots/prediction/results/noise_prediction_evaluation/dataset/dataset_summary.csv
-/plots/prediction/results/noise_prediction_evaluation/training/*
-!/plots/prediction/results/noise_prediction_evaluation/training/seed_calibration.csv
-!/plots/prediction/results/noise_prediction_evaluation/training/training_curve.png
+/plots/prediction/05_archive/original_evaluation/dataset/*
+!/plots/prediction/05_archive/original_evaluation/dataset/dataset_split.csv
+!/plots/prediction/05_archive/original_evaluation/dataset/dataset_summary.csv
+/plots/prediction/05_archive/original_evaluation/training/*
+!/plots/prediction/05_archive/original_evaluation/training/seed_calibration.csv
+!/plots/prediction/05_archive/original_evaluation/training/training_curve.png
+
+# Compact inputs for the published offline evaluation, without raw pair caches.
+/plots/prediction/05_archive/original_evaluation/cache/*
+!/plots/prediction/05_archive/original_evaluation/cache/events.csv
+!/plots/prediction/05_archive/original_evaluation/dataset/provenance.json
+!/plots/prediction/05_archive/original_evaluation/training/training_config.json
+!/plots/prediction/05_archive/original_evaluation/training/checkpoints/
+/plots/prediction/05_archive/original_evaluation/training/checkpoints/*
+!/plots/prediction/05_archive/original_evaluation/training/checkpoints/seed[0-2].pt
+
+# Archive sources are local except for the shared figure linked by Ver.8.
+/plots/prediction/05_archive/*.zip
+/plots/prediction/05_archive/intermediate_results/
+/plots/prediction/05_archive/m10_multi_domain/
+/plots/prediction/05_archive/previous_presentations/*
+!/plots/prediction/05_archive/previous_presentations/figures/
+/plots/prediction/05_archive/previous_presentations/figures/*
+!/plots/prediction/05_archive/previous_presentations/figures/A_input_distribution_shift.png
+
+# Keep prior releases' summary tables, protocols and final evaluation inputs.
+/plots/prediction/03_experiments/ver[1-7]_*/*
+!/plots/prediction/03_experiments/ver[1-7]_*/*.json
+!/plots/prediction/03_experiments/ver[1-7]_*/*summary.csv
+!/plots/prediction/03_experiments/ver[1-7]_*/*metrics.csv
+!/plots/prediction/03_experiments/ver2_residual_analysis/manifest.csv
+!/plots/prediction/03_experiments/ver2_residual_analysis/events.csv
+!/plots/prediction/03_experiments/ver3_physics_features/representatives.csv
+!/plots/prediction/03_experiments/ver7_group_dro/inputs.csv
+!/plots/prediction/03_experiments/ver7_group_dro/rl_only_events.csv
+!/plots/prediction/03_experiments/ver7_group_dro/comparison/
+/plots/prediction/03_experiments/ver7_group_dro/comparison/*
+!/plots/prediction/03_experiments/ver7_group_dro/comparison/representatives.csv

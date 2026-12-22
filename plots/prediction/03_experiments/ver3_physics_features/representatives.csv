@@ -1,0 +1,5 @@
+scope,recording_id,median
+RL,real_sim_straight/NORMAL_1.0_0.5_v6,0.8709290120287323
+Forward,real_sim_straight/NORMAL_1.0_0.5_v6,0.8771405551909217
+Controller,1104_test/0.2_5,2.5223784956090243
+Focus,1104_train/0.6_2,5.057471732412191

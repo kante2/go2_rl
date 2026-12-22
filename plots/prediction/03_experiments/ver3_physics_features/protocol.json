@@ -1,0 +1,21 @@
+{
+  "version": 3,
+  "base_sha256": "dcb30734c9679dc1bf93f3e146fa320dc1e7b0ebfec8f8019a282fde2d5b50ea",
+  "models": {
+    "M0": [],
+    "M1": ["mean_mass"],
+    "M2": ["work_abs_0_20","power_peak_0_20"],
+    "M3": ["tangent_peak_20_50"],
+    "M4": ["mean_mass","work_abs_0_20","power_peak_0_20","tangent_peak_20_50"]
+  },
+  "window_ms": {"M0":0,"M1":0,"M2":20,"M3":50,"M4":50},
+  "primary": "M4 versus M0 on Controller MAE; also check RL MAE, underprediction and ranking, no test-based selection",
+  "features": "200 Hz causal sample and hold, previous tick per foot for mass, [0,20) work and peak power, [20,50) peak of mean relative horizontal speed",
+  "formula": "118 + 10 log10(E_background + E_impact * 10^(z dot beta / 10)); z = standardized natural log of positive features; no constant, no clipping",
+  "fit": "training RL recordings only, equal recording weight, squared dB loss plus L2 penalty on new coefficients only",
+  "ridge": 0.05,
+  "validation": "leave one training recording out for add-on only; fixed M0 originally saw all 24",
+  "diagnostics": "use identical trained weights with native-grid features, simulation feature shift and within-recording ranking. No external-policy labels for fitting or tuning.",
+  "boot": 5000,
+  "seed": 1026
+}

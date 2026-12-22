@@ -1,0 +1,13 @@
+experiment,png,source,rows,width,height,dpi
+3,experiment_03_bias_correction/figures/A.png,experiment_03_bias_correction/figures/A.csv,12,1905,1395,300
+3,experiment_03_bias_correction/figures/A_ppt.png,experiment_03_bias_correction/figures/A.csv,12,1905,1395,300
+3,experiment_03_bias_correction/figures/AC_calibration.png,experiment_03_bias_correction/figures/AC_calibration.csv,16,3810,1395,300
+3,experiment_03_bias_correction/figures/AC_calibration_ppt.png,experiment_03_bias_correction/figures/AC_calibration.csv,16,3810,1395,300
+3,experiment_03_bias_correction/figures/B.png,experiment_03_bias_correction/figures/B.csv,24,1905,1395,300
+3,experiment_03_bias_correction/figures/B_ppt.png,experiment_03_bias_correction/figures/B.csv,24,1905,1395,300
+3,experiment_03_bias_correction/figures/BD_residuals.png,experiment_03_bias_correction/figures/BD_residuals.csv,48,3810,1395,300
+3,experiment_03_bias_correction/figures/BD_residuals_ppt.png,experiment_03_bias_correction/figures/BD_residuals.csv,48,3810,1395,300
+3,experiment_03_bias_correction/figures/C.png,experiment_03_bias_correction/figures/C.csv,4,1905,1395,300
+3,experiment_03_bias_correction/figures/C_ppt.png,experiment_03_bias_correction/figures/C.csv,4,1905,1395,300
+3,experiment_03_bias_correction/figures/D.png,experiment_03_bias_correction/figures/D.csv,24,1905,1395,300
+3,experiment_03_bias_correction/figures/D_ppt.png,experiment_03_bias_correction/figures/D.csv,24,1905,1395,300

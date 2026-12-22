@@ -1,0 +1,16 @@
+model,cohort,type,correct,total,accuracy,accuracy_pct
+M0,External,All,3,3,1.0,100.0
+M0,External,Forward,3,3,1.0,100.0
+M0,External,Matched,6,9,0.6666666666666666,66.66666666666666
+M0,Primary,All,1,1,1.0,100.0
+M0,Primary,Forward,1,1,1.0,100.0
+M0,Primary,Matched,9,9,1.0,100.0
+M12,External,All,3,3,1.0,100.0
+M12,External,Forward,3,3,1.0,100.0
+M12,External,Matched,6,9,0.6666666666666666,66.66666666666666
+M12,Primary,All,1,1,1.0,100.0
+M12,Primary,Forward,1,1,1.0,100.0
+M12,Primary,Matched,9,9,1.0,100.0
+PE,Primary,All,1,1,1.0,100.0
+PE,Primary,Forward,1,1,1.0,100.0
+PE,Primary,Matched,8,8,1.0,100.0

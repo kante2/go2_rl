@@ -6,8 +6,8 @@
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 /home/hajaemin/low_noise/.venv/bin/python -B src/diffimpact/recontact_ablation/run.py
 ```
 
-- 입력은 `plots/prediction/results/noise_prediction_evaluation/`의 원본 녹화 목록, pair 캐시, 시드 0·1·2의 체크포인트 및 착지별 기준 예측이다. 센서 파일은 목록의 경로와 SHA-256을 확인해 연다.
-- 결과는 `plots/prediction/results/diffimpact_recontact_ablation/`에 쓴다. 전체 결론은 `evaluation_report_ko.md`, 설정과 입력 해시는 `experiment_config.json`에서 확인한다. 같은 명령을 다시 실행하면 이 실험의 결과를 다시 생성한다.
+- 입력은 `plots/prediction/05_archive/original_evaluation/`의 원본 녹화 목록, pair 캐시, 시드 0·1·2의 체크포인트 및 착지별 기준 예측이다. 센서 파일은 목록의 경로와 SHA-256을 확인해 연다.
+- 결과는 `plots/prediction/05_archive/diffimpact_recontact_ablation/`에 쓴다. 전체 결론은 `evaluation_report_ko.md`, 설정과 입력 해시는 `experiment_config.json`에서 확인한다. 같은 명령을 다시 실행하면 이 실험의 결과를 다시 생성한다.
 - Python 3.10과 기존 DiffImpact 의존성(PyTorch, NumPy, pandas, SciPy, Matplotlib ≥3.7, Pillow)을 사용한다. GPU·ROS·로봇·재학습은 필요하지 않다.
 
 ## 기존 정책 평가와 같은 구성의 비교 그림
@@ -18,7 +18,7 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 /home/hajaemin/low_no
 OPENBLAS_NUM_THREADS=1 /home/hajaemin/low_noise/.venv/bin/python -B src/diffimpact/recontact_ablation/run.py --comparison-figures
 ```
 
-결과는 `plots/prediction/results/diffimpact_recontact_ablation/comparison/figures/`에 300 dpi PNG, PDF, SVG로 저장한다. 예측값은 재접촉을 반영한 모델 B의 첫 착지 후 0~80 ms 소음이다. 원래 모델 A의 대응 그림은 `plots/prediction/results/noise_prediction_evaluation/comparison/figures/`에서 같은 파일명으로 볼 수 있다. 양쪽의 정책 색상, 패널 구성, 대표 녹화는 같다. D의 오차막대는 녹화 단위 부트스트랩 95% 구간이다. E에서 빈 위치는 해당 정책·보행 조건에서 표시할 지표가 없음을 뜻한다. 착지별 A/B 차이는 `data/event_predictions_ab.csv`, 녹화 내 순위와 B−A 신뢰구간은 `metrics/paired_metrics.csv`에서 확인할 수 있다.
+결과는 `plots/prediction/05_archive/diffimpact_recontact_ablation/comparison/figures/`에 300 dpi PNG, PDF, SVG로 저장한다. 예측값은 재접촉을 반영한 모델 B의 첫 착지 후 0~80 ms 소음이다. 원래 모델 A의 대응 그림은 `plots/prediction/05_archive/original_evaluation/comparison/figures/`에서 같은 파일명으로 볼 수 있다. 양쪽의 정책 색상, 패널 구성, 대표 녹화는 같다. D의 오차막대는 녹화 단위 부트스트랩 95% 구간이다. E에서 빈 위치는 해당 정책·보행 조건에서 표시할 지표가 없음을 뜻한다. 착지별 A/B 차이는 `data/event_predictions_ab.csv`, 녹화 내 순위와 B−A 신뢰구간은 `metrics/paired_metrics.csv`에서 확인할 수 있다.
 
 ## 센서 판정
 

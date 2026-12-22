@@ -1,0 +1,10 @@
+model,RL_mae,Controller_mae,rmse,r2,rho,centered_rho,under5,gap,passed
+M0,True,False,False,False,False,False,False,False,1
+MLP,True,False,False,False,False,True,False,False,2
+M7,True,False,False,False,False,False,False,False,1
+M9,True,False,False,False,False,False,False,False,1
+M11,True,False,False,False,False,False,False,False,1
+M12,True,False,False,False,False,False,True,False,2
+M13,True,False,False,False,False,False,False,False,1
+M14,True,False,False,False,False,False,False,False,1
+M15,True,False,False,False,False,False,False,False,1

@@ -1,0 +1,20 @@
+{
+  "status": "passed",
+  "original_events": 2262,
+  "recordings": 35,
+  "control_matches": 719,
+  "focus_matches": 123,
+  "mirror_poses": 200,
+  "work_closure_windows": 6,
+  "independently_checked_rho": 0.24793747645163797,
+  "figure_pairs": 5,
+  "python": "3.10.12",
+  "scripts": {
+    "figures6.py": "c9f2011573cb75e87c1288f0e3065c7297f98682fe8d20e8480a60e575d2ac8c",
+    "inputs6.py": "41a58a940b4265f729171788b950fe9ad124e09cfadbca8ab99a910270e28d10",
+    "mechanics6.py": "dcb27d20243068def8058b1267934bfe1bc23b2a586e7c9ac5a7b567dee05aaa",
+    "run.py": "6cc1bcffc05bdbf8236c7c9801fbbd43fbf65c28a1a53f27c40bd1166939e251",
+    "stats6.py": "4bba0576f4d3adab94c3128283bc90c78a8face410b96e2ca529501996b1db47",
+    "supplement6.py": "3dd0fa4242cdab8da1ffcf8f06355335eadd44159b5f9bdbfe828ddfb70bb2be"
+  }
+}

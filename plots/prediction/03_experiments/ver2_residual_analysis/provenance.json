@@ -1,0 +1,7 @@
+{
+  "model": "dcb30734c9679dc1bf93f3e146fa320dc1e7b0ebfec8f8019a282fde2d5b50ea",
+  "parent_csv": "f3b9df6b25a08a61ba2f0e18409681d50fbfb2b8ea754028c9b19b2262b8ccd9",
+  "urdf": "8f4571b49f35ce04b8833d561c403bddeb9cd8f7077e2ddbee82895726de487c",
+  "max_replay_error_db": 7.105427357601002e-15,
+  "git": "8f0677f6a03f0789f496da35777c7fbb9d02c7fa"
+}

@@ -1,0 +1,32 @@
+{
+  "passed": true,
+  "source_recordings": 59,
+  "sim_files": 30,
+  "real_events": 2901,
+  "simulation_events": 722,
+  "features": 78,
+  "max_pcm_recheck_db": 2.1316282072803006e-14,
+  "max_replay_error_db": 7.105427357601002e-15,
+  "figures_png_pdf": 7,
+  "bootstrap": 5000,
+  "code": {
+    "run.py": "82f219e164b526f542733cd92e471ceb2176645b5afd2c2ce7932f3fe79a2956",
+    "figures.py": "6e40a62cd159696714be284de50f22296d568e7a36de1498da2e27fd027f8166",
+    "analysis_v2.py": "b52d2fef99ea00e6dd092bdc05709dda682ad2a26e34b6d4649d6df2a9a77559",
+    "verify_v2.py": "46310573412b711cc32a8fc993ecde278515489ec487835cad884d1f3b55237c",
+    "dynamics.py": "babf360ef2ac686c1efe6ff2342e080c9f15deb8c39ccfcf8f866fe52a4ac5be",
+    "supplement.py": "23b4b728badaf9ca1a46b1b6969eaf22a9157cacbf147c65fa20d1fef636c585",
+    "extract.py": "824aa2851f4f43ed8cf55748bc1eda8ac07ba8b65f1e39f520efc49e5fbb4099",
+    "report.py": "3e6af1e1263a4641987b3ac91a453922f9329473b034008367ebc6d4e1b8f8eb",
+    "audit_contacts.py": "77a9c6b2cc1aeb9100b3113240c3e8d34b6043131dea8e06b3d3978dd9b29fa0"
+  },
+  "config": "7f337dd7d15242b0ee8aafd9c9480c2c874aa933eb9c78ec960962a6b18b33ff",
+  "python": "3.10.12",
+  "packages": {
+    "numpy": "1.26.4",
+    "pandas": "2.3.3",
+    "scipy": "1.15.3",
+    "torch": "2.14.1+cpu",
+    "matplotlib": "3.10.9"
+  }
+}

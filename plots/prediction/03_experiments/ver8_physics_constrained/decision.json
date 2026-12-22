@@ -1,0 +1,12 @@
+{
+  "scope": "Controller",
+  "model": "M12",
+  "reference": "M9",
+  "metric": "mae",
+  "delta": -0.09311176116036624,
+  "lo": -0.21981356679280795,
+  "hi": 0.03559381959142127,
+  "valid": 5000,
+  "RL_mae": 0.8726613969849981,
+  "improved": false
+}

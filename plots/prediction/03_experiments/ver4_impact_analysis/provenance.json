@@ -1,0 +1,14 @@
+{
+  "source_sha256": {
+    "plots/prediction/03_experiments/ver2_residual_analysis/events.csv": "c5dad4e2c4467cde150df3ef94841563614a22326d55c445bc76a3d92b60ce31",
+    "plots/prediction/03_experiments/ver2_residual_analysis/simulation_features.csv": "72c66d5a4fd257de7003c8a89125a9434b28c6be3e5d81333d018c554d6aab4d",
+    "plots/prediction/03_experiments/ver2_residual_analysis/audio_context.csv": "4e695b7b20ca1a35b6f62c6948404b145bcab22f9ae0d959acc739d14725a02a",
+    "plots/prediction/03_experiments/ver2_residual_analysis/manifest.csv": "7ecca6bc655e48e595e6197c93682f75607e5b0d3a8cc992f17ccbb7ce7cb6f0",
+    "plots/prediction/03_experiments/ver3_physics_features/event_predictions.csv": "345e98f609e2993164fb1c574e1900268d510aa1612eb43ff33fd68ca9314a11",
+    "plots/prediction/03_experiments/ver3_physics_features/models.json": "63b7870f5f61e2292b5dd26d3536ab1afd84575179200f1bd18e9caccdb72e9b",
+    "plots/prediction/03_experiments/ver3_physics_features/oof_train.csv": "c472fcc86bdf6fbb0a14a29a5366628478af1f45230861b5e2e378097d067181"
+  },
+  "base_sha256": "dcb30734c9679dc1bf93f3e146fa320dc1e7b0ebfec8f8019a282fde2d5b50ea",
+  "replay_max_abs_db": 7.105427357601002e-15,
+  "pcm_verified": 2901
+}
